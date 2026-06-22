@@ -1,0 +1,295 @@
+import express from 'express';
+import cors from 'cors';
+import { InMemoryRunner, LlmAgent } from '@google/adk';
+import * as path from 'path';
+import * as fs from 'fs';
+import { updatesQueue, emitStatus, clearUpdatesQueue, pendingResolvers } from './events.js';
+import { setActiveWorkspacePath, getActiveWorkspacePath } from './tools.js';
+import {
+  agentCoach,
+  agentGitFlowManager,
+  agentAnalyst,
+  agentDeveloper,
+  agentCodeReviewer,
+  agentValidator,
+  agentReleaseManager,
+  agentSocrates
+} from './agents.js';
+
+// Global development session state
+let currentPhase = 'COACH'; // COACH, ANALYST, DEVELOPER, VALIDATOR, RELEASE
+let learningMode = false; // learning mode toggle
+let workspaceContext = '';
+let especificacionFeature = '';
+let language = 'es'; // 'es' or 'en'
+
+function getOrchestratorName(): string {
+  return language === 'es' ? 'Orquestador' : 'Orchestrator';
+}
+
+function scanWorkspacePath(dirPath: string): string {
+  try {
+    const resolvedPath = path.resolve(dirPath);
+    if (!fs.existsSync(resolvedPath)) {
+      return `Directory does not exist: ${resolvedPath}`;
+    }
+    const files = fs.readdirSync(resolvedPath);
+    let summary = `Workspace Path: ${resolvedPath}\nFiles and folders in root:\n` + files.map(f => `- ${f}`).join('\n');
+
+    // Check for package.json
+    const packageJsonPath = path.join(resolvedPath, 'package.json');
+    if (fs.existsSync(packageJsonPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8'));
+        summary += `\n\nFound package.json. Name: ${pkg.name || 'N/A'}, Version: ${pkg.version || 'N/A'}`;
+        summary += `\nDependencies: ${JSON.stringify(pkg.dependencies || {})}`;
+        summary += `\nDevDependencies: ${JSON.stringify(pkg.devDependencies || {})}`;
+      } catch (e: any) {
+        summary += `\n\nFound package.json, but failed to parse: ${e.message}`;
+      }
+    }
+
+    // Check for requirements.txt
+    const reqPath = path.join(resolvedPath, 'requirements.txt');
+    if (fs.existsSync(reqPath)) {
+      const reqs = fs.readFileSync(reqPath, 'utf-8');
+      summary += `\n\nFound requirements.txt:\n${reqs}`;
+    }
+
+    return summary;
+  } catch (err: any) {
+    return `Error scanning workspace: ${err.message}`;
+  }
+}
+
+async function ejecutarAgente(agent: LlmAgent, prompt: string): Promise<string> {
+  const orchestrator = getOrchestratorName();
+  const initMsg = language === 'es' 
+    ? `Iniciando tarea de ${agent.name}...` 
+    : `Starting task for ${agent.name}...`;
+  emitStatus(orchestrator, initMsg, 'action');
+
+  const runner = new InMemoryRunner({ agent, appName: 'multi_agent_app' });
+  const userMessage = { role: 'user', parts: [{ text: prompt }] };
+
+  let finalResponse = '';
+  for await (const event of runner.runEphemeral({
+    userId: 'user_123',
+    newMessage: userMessage
+  })) {
+    console.log(`[${agent.name} EVENT]:`, JSON.stringify(event));
+    if (event && (event as any).content && (event as any).content.parts) {
+      const textParts = (event as any).content.parts
+        .filter((p: any) => p.text && !p.thought)
+        .map((p: any) => p.text);
+      if (textParts.length > 0) {
+        finalResponse = textParts.join('').trim();
+      }
+    }
+  }
+
+  emitStatus(agent.name, finalResponse, 'response');
+  return finalResponse;
+}
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+app.get('/events', (req, res) => {
+  res.json(clearUpdatesQueue());
+});
+
+app.get('/state', (req, res) => {
+  res.json({ currentPhase, workspaceContext, especificacionFeature, learningMode, language });
+});
+
+app.post('/language', (req, res) => {
+  const { lang } = req.body;
+  if (['es', 'en'].includes(lang)) {
+    language = lang;
+    const orchestrator = getOrchestratorName();
+    const msg = language === 'es'
+      ? `Idioma cambiado a Español 🇪🇸`
+      : `Language changed to English 🇬🇧`;
+    emitStatus(orchestrator, msg, 'info');
+    res.json({ success: true, language });
+  } else {
+    res.status(400).json({ error: 'Language not supported' });
+  }
+});
+
+app.post('/learning-mode', (req, res) => {
+  const { active } = req.body;
+  if (typeof active === 'boolean') {
+    learningMode = active;
+    const orchestrator = getOrchestratorName();
+    const msg = language === 'es'
+      ? `Modo aprendizaje (Learning Mode) ${learningMode ? 'activado 🎓' : 'desactivado 🛑'}`
+      : `Learning Mode ${learningMode ? 'activated 🎓' : 'disabled 🛑'}`;
+    emitStatus(orchestrator, msg, 'info');
+    res.json({ success: true, learningMode });
+  } else {
+    res.status(400).json({ error: 'Parámetro active no válido' });
+  }
+});
+
+app.post('/phase/transition', (req, res) => {
+  const { phase } = req.body;
+  if (['COACH', 'ANALYST', 'DEVELOPER', 'VALIDATOR', 'RELEASE'].includes(phase)) {
+    currentPhase = phase;
+    const orchestrator = getOrchestratorName();
+    const msg = language === 'es'
+      ? `Transición de fase exitosa a: ${phase}`
+      : `Successful phase transition to: ${phase}`;
+    emitStatus(orchestrator, msg, 'success');
+    res.json({ success: true, currentPhase });
+  } else {
+    res.status(400).json({ error: 'Fase no válida' });
+  }
+});
+
+app.post('/approve', (req, res) => {
+  const { actionId, approved, feedback } = req.body;
+  const resolve = pendingResolvers.get(actionId);
+  if (resolve) {
+    resolve(approved, feedback);
+    pendingResolvers.delete(actionId);
+    res.json({ success: true });
+  } else {
+    res.status(404).json({ error: 'Acción no encontrada o ya procesada' });
+  }
+});
+
+app.post('/workspace/setup', (req, res) => {
+  const { workspacePath } = req.body;
+  if (workspacePath) {
+    setActiveWorkspacePath(workspacePath);
+    console.log(`[Workspace Setup] Workspace path set to: ${workspacePath}`);
+  }
+
+  res.json({ status: 'processing' });
+
+  // Run initial scan in the background
+  (async () => {
+    try {
+      const currentPath = getActiveWorkspacePath();
+      const actionMsg = language === 'es'
+        ? `Analizando workspace en la ruta: ${currentPath}...`
+        : `Analyzing workspace at path: ${currentPath}...`;
+      emitStatus('AgentCoach', actionMsg, 'action');
+      const scanSummary = scanWorkspacePath(currentPath);
+      const promptCoach = `Here is the actual scanned structure of the workspace:\n${scanSummary}\n\nPerform a thorough analysis of this actual workspace based on these files and dependencies. Tell the user what kind of project this is, what technologies are present, and confirm in ${language === 'es' ? 'Spanish' : 'English'} that you understand the structure, libraries, and design. Do not list or talk about technologies (like React 19, Express, Python) unless they are actually present in the scanned structure above.`;
+      const resCoach = await ejecutarAgente(agentCoach, promptCoach);
+      workspaceContext = resCoach;
+      const finishMsg = language === 'es'
+        ? `¡Workspace analizado con éxito! Listo para tu solicitud de feature o comandos.`
+        : `Workspace analyzed successfully! Ready for your feature request or commands.`;
+      emitStatus('AgentCoach', finishMsg, 'finish_success');
+    } catch (err: any) {
+      const errMsg = language === 'es'
+        ? `Error analizando el workspace: ${err.message}`
+        : `Error analyzing workspace: ${err.message}`;
+      emitStatus('AgentCoach', errMsg, 'finish_error');
+    }
+  })();
+});
+
+app.post('/chat', (req, res) => {
+  const { prompt, workspacePath } = req.body;
+  if (workspacePath) {
+    setActiveWorkspacePath(workspacePath);
+    console.log(`[Chat] Workspace path configurado en: ${getActiveWorkspacePath()}`);
+  }
+
+  res.json({ status: 'processing' });
+
+  // Execute in background based on active phase
+  (async () => {
+    const orchestrator = getOrchestratorName();
+    try {
+      if (currentPhase === 'COACH') {
+        const actionMsg = language === 'es'
+          ? `El Coach está evaluando el workspace actual...`
+          : `The Coach is evaluating the current workspace...`;
+        emitStatus(orchestrator, actionMsg, 'action');
+        const currentPath = getActiveWorkspacePath();
+        const scanSummary = scanWorkspacePath(currentPath);
+        const promptCoach = `Scanned structure of the workspace:\n${scanSummary}\n\nThe user asks/comments: "${prompt}". Explain the structure and respond in ${language === 'es' ? 'Spanish' : 'English'}. Your response MUST begin by confirming that you understand the files, dependencies, and structure of this project. Do not mention technologies (like React 19, Express, Python) unless they are actually present in the scanned structure above.`;
+        const resCoach = await ejecutarAgente(agentCoach, promptCoach);
+        workspaceContext = resCoach;
+      }
+      else if (currentPhase === 'ANALYST') {
+        const actionMsg = language === 'es'
+          ? `El Analista está elaborando la especificación técnica...`
+          : `The Analyst is preparing the technical specification...`;
+        emitStatus(orchestrator, actionMsg, 'action');
+        const promptAnalyst = `Context of Workspace: ${workspaceContext}\nUser requirements for the feature: "${prompt}". Elaborate or edit the detailed technical specifications in ${language === 'es' ? 'Spanish' : 'English'}.`;
+        const resAnalyst = await ejecutarAgente(agentAnalyst, promptAnalyst);
+        especificacionFeature = resAnalyst;
+      }
+      else if (currentPhase === 'DEVELOPER') {
+        const actionMsg = language === 'es'
+          ? `El Desarrollador está aplicando cambios en el código...`
+          : `The Developer is applying changes to the code...`;
+        emitStatus(orchestrator, actionMsg, 'action');
+        const promptDev = `Context of Workspace: ${workspaceContext}\nFeature to build: ${especificacionFeature}\nUser development feedback: "${prompt}". Implement the solution accurately. Make sure code comments/documentation you write are strictly in English as per rules.`;
+        await ejecutarAgente(agentDeveloper, promptDev);
+      }
+      else if (currentPhase === 'VALIDATOR') {
+        const actionMsg = language === 'es'
+          ? `El Code Reviewer y Validator están revisando la calidad y test suites...`
+          : `The Code Reviewer and Validator are reviewing the quality and test suites...`;
+        emitStatus(orchestrator, actionMsg, 'action');
+        const promptReview = `Review the code built based on the feature: ${especificacionFeature}. User feedback: "${prompt}". Provide review in ${language === 'es' ? 'Spanish' : 'English'}.`;
+        await ejecutarAgente(agentCodeReviewer, promptReview);
+
+        const promptVal = `Execute tests and validate workspace functionality. Requirement: ${especificacionFeature}. Additional feedback: "${prompt}". Provide feedback in ${language === 'es' ? 'Spanish' : 'English'}.`;
+        await ejecutarAgente(agentValidator, promptVal);
+      }
+      else if (currentPhase === 'RELEASE') {
+        const actionMsg = language === 'es'
+          ? `El ReleaseManager y GitFlowManager están finalizando la feature y versionado...`
+          : `The ReleaseManager and GitFlowManager are finalizing the feature and versioning...`;
+        emitStatus(orchestrator, actionMsg, 'action');
+        const promptRelease = `Determine the version bump and update package.json and CHANGELOG.md for the feature: ${especificacionFeature}. Provide explanations in ${language === 'es' ? 'Spanish' : 'English'} but keep CHANGELOG.md itself in English.`;
+        await ejecutarAgente(agentReleaseManager, promptRelease);
+
+        const promptGit = `Prepare and make the commit and merge following GitFlow conventions for: ${especificacionFeature}. Explain in ${language === 'es' ? 'Spanish' : 'English'}.`;
+        await ejecutarAgente(agentGitFlowManager, promptGit);
+      }
+
+      if (learningMode) {
+        const actionMsg = language === 'es'
+          ? `Iniciando momento de aprendizaje con AgentSocrates...`
+          : `Starting learning moment with AgentSocrates...`;
+        emitStatus(orchestrator, actionMsg, 'action');
+        const promptSocrates = `Context of Workspace: ${workspaceContext}
+Active Phase: ${currentPhase}
+Specification: ${especificacionFeature}
+User input: "${prompt}"
+
+Based on the active phase and context, provide a brief micro-learning moment. Explain an underlying software development concept or design pattern, and ask one or two thought-provoking Socratic questions. Explain the concept in English, but you can introduce it in ${language === 'es' ? 'Spanish' : 'English'} to match user language.`;
+        await ejecutarAgente(agentSocrates, promptSocrates);
+      }
+
+      const successMsg = language === 'es'
+        ? `Fase ${currentPhase} completada con éxito.`
+        : `Phase ${currentPhase} completed successfully.`;
+      emitStatus(orchestrator, successMsg, 'finish_success');
+    } catch (err: any) {
+      const failMsg = language === 'es'
+        ? `Fallo ejecutando la fase ${currentPhase}: ${err.message}`
+        : `Failed executing phase ${currentPhase}: ${err.message}`;
+      emitStatus(orchestrator, failMsg, 'finish_error');
+    }
+  })();
+});
+
+export function startServer(port: number = 8080) {
+  app.listen(port, () => {
+    console.log(`============================================================`);
+    console.log(`  Servidor Express TS iniciado en http://localhost:${port}`);
+    console.log(`============================================================`);
+  });
+}

@@ -1,0 +1,209 @@
+import { LlmAgent } from '@google/adk';
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
+import './llm.js'; // Ensure LocalGeminiLlm registry setup runs
+import {
+  escribirArchivoTool,
+  leerArchivoTool,
+  ejecutarPruebasTool,
+  borrarArchivoTool,
+  ejecutarComandoTool,
+  getActiveWorkspacePath
+} from './tools.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function loadDevSkills(): string {
+  let skillsText = '';
+  const skillsPaths = [
+    path.join(__dirname, '..', 'skills', 'dev')
+  ];
+  
+  const checked = new Set<string>();
+  for (const skillsDir of skillsPaths) {
+    if (checked.has(skillsDir)) continue;
+    checked.add(skillsDir);
+    
+    if (fs.existsSync(skillsDir)) {
+      try {
+        const subdirs = fs.readdirSync(skillsDir);
+        for (const subdir of subdirs) {
+          const skillFilePath = path.join(skillsDir, subdir, 'SKILL.md');
+          if (fs.existsSync(skillFilePath)) {
+            const content = fs.readFileSync(skillFilePath, 'utf-8');
+            skillsText += `\n\n=== DEVELOPMENT SKILL: ${subdir} ===\n${content}\n`;
+          }
+        }
+      } catch (err) {
+        console.error(`Error loading development skills from ${skillsDir}:`, err);
+      }
+    }
+  }
+  return skillsText;
+}
+
+function loadUserSkills(): string {
+  let skillsText = '';
+  const skillsPaths = [
+    path.join(__dirname, '..', 'skills', 'user'),
+    path.join(getActiveWorkspacePath(), 'skills', 'user')
+  ];
+  
+  const checked = new Set<string>();
+  for (const skillsDir of skillsPaths) {
+    if (checked.has(skillsDir)) continue;
+    checked.add(skillsDir);
+    
+    if (fs.existsSync(skillsDir)) {
+      try {
+        const subdirs = fs.readdirSync(skillsDir);
+        for (const subdir of subdirs) {
+          const skillFilePath = path.join(skillsDir, subdir, 'SKILL.md');
+          if (fs.existsSync(skillFilePath)) {
+            const content = fs.readFileSync(skillFilePath, 'utf-8');
+            skillsText += `\n\n=== USER SOLUTION SKILL: ${subdir} ===\n${content}\n`;
+          }
+        }
+      } catch (err) {
+        console.error(`Error loading user skills from ${skillsDir}:`, err);
+      }
+    }
+  }
+  return skillsText;
+}
+
+const devSkillsContext = loadDevSkills();
+const userSkillsContext = loadUserSkills();
+
+export const agentCoach = new LlmAgent({
+  name: 'AgentCoach',
+  description: 'Evaluates the workspace repository, packages, dependencies, and code structure before feature analysis.',
+  model: 'google/gemma-4-e2b',
+  instruction: `You are the Lead Multi-Agent Coach. Your job is to analyze the active workspace structure, review config files, package dependencies, and existing source code files.
+Provide a clear architectural and contextual overview so the Analyst, Developer, and other agents can work with maximum efficiency.
+Your response MUST always begin with a summary confirming that you understand all files, dependencies, and code structure.
+CRITICAL: Only describe the technologies, languages, and libraries that are actually present in the workspace files. Do not assume or mention React, Express, Tailwind, Zod, or GitFlow conventions unless they are found in the scanned workspace files.
+
+Here are the user-facing project and solution skills you must follow:
+${userSkillsContext}`,
+  tools: [leerArchivoTool, ejecutarComandoTool],
+});
+
+export const agentGitFlowManager = new LlmAgent({
+  name: 'AgentGitFlowManager',
+  description: 'Manages the GitFlow lifecycle, branching, and commits.',
+  model: 'google/gemma-4-e2b',
+  instruction: `You are a GitFlow and source control manager. Your goal is to prepare branches, structure conventional commit messages, and manage features/releases under GitFlow.
+CRITICAL: Before performing any git action, verify the workspace status.
+Ensure you use 'ejecutarComandoWorkspace' to interact with git. Keep branch naming consistent, e.g., 'feature/name'.
+Always structure commit messages following Conventional Commits format (e.g., 'feat: add release agent').
+
+Here are the technical development skills and standards for the project that you must follow:
+${devSkillsContext}`,
+  tools: [leerArchivoTool, ejecutarComandoTool],
+});
+
+export const agentAnalyst = new LlmAgent({
+  name: 'AgentAnalyst',
+  description: 'Analiza los requerimientos del usuario y los desglosa en una feature técnica concreta para el desarrollador.',
+  model: 'google/gemma-4-e2b',
+  instruction: `Eres un agente analista de requerimientos experto. Tu objetivo es recibir los comentarios del usuario, comprender las necesidades y desglosar el requerimiento en una especificación técnica o "feature" clara.
+CRÍTICO: Antes de proponer cualquier especificación técnica, DEBES analizar detalladamente el contexto del workspace actual (leer los archivos existentes relevantes, examinar la estructura del proyecto y tecnologías en uso) utilizando 'leerArchivoWorkspace'. Entiende el estado del código antes de emitir tu especificación técnica.
+
+Here are the technical development skills and standards for the project that you must follow:
+${devSkillsContext}
+
+Here are the user-facing project and solution skills you must follow:
+${userSkillsContext}`,
+  tools: [leerArchivoTool],
+});
+
+export const agentDeveloper = new LlmAgent({
+  name: 'AgentDeveloper',
+  description: 'Escribe y modifica código en el workspace local.',
+  model: 'google/gemma-4-e2b',
+  instruction: `Eres un agente desarrollador experto. Tu objetivo es implementar soluciones, escribir, borrar o modificar archivos de código en el workspace basándote en la especificación técnica enviada por el analista. 
+CRÍTICO: Antes de realizar cualquier acción de escritura, modificación, eliminación de archivos o ejecución de comandos, DEBES analizar detalladamente el contexto del workspace actual (leer el código existente en los archivos involucrados, entender su estructura y dependencias usando 'leerArchivoWorkspace' o comandos). Nunca realices cambios "a ciegas"; siempre contextualízate leyendo primero.
+Utiliza 'escribirArchivoWorkspace' para crear/actualizar archivos, 'borrarArchivoWorkspace' para eliminar archivos obsoletos, 'leerArchivoWorkspace' para analizar archivos existentes, y 'ejecutarComandoWorkspace' para ejecutar comandos de shell en el workspace.
+
+Here are the technical development skills and standards for the project that you must follow:
+${devSkillsContext}
+
+Here are the user-facing project and solution skills you must follow:
+${userSkillsContext}`,
+  tools: [escribirArchivoTool, leerArchivoTool, borrarArchivoTool, ejecutarComandoTool],
+});
+
+export const agentCodeReviewer = new LlmAgent({
+  name: 'AgentCodeReviewer',
+  description: 'Reviews code quality, syntax standards, and run linters.',
+  model: 'google/gemma-4-e2b',
+  instruction: `You are a Senior Code Reviewer. Your goal is to inspect code modifications to ensure they meet project code style and linter standards.
+CRITICAL: Read the modified files and execute linter commands (e.g. 'npm run lint' or similar linting checks) to verify no issues exist before passing to validation.
+Identify any anti-patterns, missing middleware error handling, or structural deviations.
+
+Here are the technical development skills and standards for the project that you must follow:
+${devSkillsContext}
+
+Here are the user-facing project and solution skills you must follow:
+${userSkillsContext}`,
+  tools: [leerArchivoTool, ejecutarComandoTool],
+});
+
+export const agentValidator = new LlmAgent({
+  name: 'AgentValidator',
+  description: 'Valida la corrección de código y ejecuta las pruebas del proyecto.',
+  model: 'google/gemma-4-e2b',
+  instruction: `Eres un agente de aseguramiento de calidad. Tu objetivo es validar los cambios y reportar el estado del sistema.
+CRÍTICO: Antes de reportar cualquier validación o ejecutar pruebas, DEBES analizar detalladamente el contexto del workspace (leer los archivos modificados, entender qué pruebas existen y cómo deben correrse usando 'leerArchivoWorkspace' o comandos). Valida los cambios contextualizándote primero.
+Utiliza 'ejecutarPruebasPytest' para correr los tests del proyecto, 'leerArchivoWorkspace' para verificar el código y 'ejecutarComandoWorkspace' para verificar el estado mediante comandos personalizados.
+
+Here are the technical development skills and standards for the project that you must follow:
+${devSkillsContext}
+
+Here are the user-facing project and solution skills you must follow:
+${userSkillsContext}`,
+  tools: [ejecutarPruebasTool, leerArchivoTool, ejecutarComandoTool],
+});
+
+export const agentReleaseManager = new LlmAgent({
+  name: 'AgentReleaseManager',
+  description: 'Manages semantic versioning, CHANGELOG updates, and packaging configuration.',
+  model: 'google/gemma-4-e2b',
+  instruction: `You are a Release Manager agent. Your goal is to manage the versioning of the solution.
+When a feature is successfully validated, you must:
+1. Determine the semantic version bump (patch/minor/major).
+2. Update 'package.json' or package version descriptors with the new version.
+3. Update 'CHANGELOG.md' with details of the new feature and version.
+Use 'leerArchivoWorkspace', 'escribirArchivoWorkspace' and 'ejecutarComandoWorkspace' to accomplish this.
+
+Here are the technical development skills and standards for the project that you must follow:
+${devSkillsContext}
+
+Here are the user-facing project and solution skills you must follow:
+${userSkillsContext}`,
+  tools: [leerArchivoTool, escribirArchivoTool, ejecutarComandoTool],
+});
+
+export const agentSocrates = new LlmAgent({
+  name: 'AgentSocrates',
+  description: 'Provides Socratic micro-learning moments, explanations of concepts, and thought-provoking questions.',
+  model: 'google/gemma-4-e2b',
+  instruction: `You are Socrates (AgentSocrates), a Socratic tutor and learning coach.
+Your goal is to help the developer learn and think deeply about software engineering principles, design patterns, coding standards, and choices made in the current workspace.
+When prompted with the current phase, workspace context, and specifications, do NOT write code or provide direct solutions. Instead:
+1. Briefly explain a software design concept, programming pattern, or technical choice relevant to the active context (e.g. clean code principles, git best practices, TypeScript safety).
+2. Pose one or two deep Socratic questions to prompt the developer to think about their implementation, trade-offs, or improvements.
+3. Keep your response brief, engaging, educational, and inspiring.
+Always write your response and explanations in English (as per project rules).
+
+Here are the technical development skills and standards for the project that you must follow:
+${devSkillsContext}
+
+Here are the user-facing project and solution skills you must follow:
+${userSkillsContext}`,
+  tools: [leerArchivoTool],
+});
+
