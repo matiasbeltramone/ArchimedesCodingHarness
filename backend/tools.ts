@@ -34,11 +34,11 @@ function calculateDiff(oldContent: string, newContent: string): { added: number;
   const newLines = newContent.split(/\r?\n/);
   const m = oldLines.length;
   const n = newLines.length;
-  
+
   if (m * n > 4000000) {
     return { added: Math.max(0, n - m), deleted: Math.max(0, m - n) };
   }
-  
+
   const dp = Array(n + 1).fill(0);
   let prev = Array(n + 1).fill(0);
   for (let i = 1; i <= m; i++) {
@@ -139,12 +139,12 @@ export const escribirArchivoTool = new FunctionTool({
     const rutaCompleta = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
-    
+
     let oldContent = '';
     if (fs.existsSync(rutaCompleta)) {
       try {
         oldContent = fs.readFileSync(rutaCompleta, 'utf-8');
-      } catch (e) {}
+      } catch (e) { }
     }
 
     const diffToShow = generateUnifiedDiff(oldContent, contenido);
@@ -170,15 +170,15 @@ export const escribirArchivoTool = new FunctionTool({
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      
+
       let oldContent = '';
       if (fs.existsSync(rutaCompleta)) {
         oldContent = fs.readFileSync(rutaCompleta, 'utf-8');
       }
       const { added, deleted } = calculateDiff(oldContent, contenido);
-      
+
       fs.writeFileSync(rutaCompleta, contenido, 'utf-8');
-      
+
       // Invalidate read cache for this file
       for (const key of readCache.keys()) {
         if (key === nombreArchivo || key.startsWith(nombreArchivo + '_')) {
@@ -186,10 +186,10 @@ export const escribirArchivoTool = new FunctionTool({
           lastReadCount.delete(key);
         }
       }
-      
+
       // Record write details
       recordWriteFile(nombreArchivo, added, deleted);
-      
+
       emitStatus('System', `File written successfully: ${nombreArchivo}`, 'success');
       return `Success: File written successfully to ${rutaCompleta}`;
     } catch (e: any) {
@@ -208,15 +208,15 @@ export const leerArchivoTool = new FunctionTool({
   }),
   execute: async ({ nombreArchivo, lineaInicio, lineaFin }) => {
     const cacheKey = `${nombreArchivo}_${lineaInicio || ''}_${lineaFin || ''}`;
-    
+
     // Check if we are reading the exact same section repeatedly in a single agent run
     const readCount = (lastReadCount.get(cacheKey) || 0) + 1;
     lastReadCount.set(cacheKey, readCount);
-    
+
     // Check total reads of this file path in this agent run
     const fileReadCount = (fileReadCounts.get(nombreArchivo) || 0) + 1;
     fileReadCounts.set(nombreArchivo, fileReadCount);
-    
+
     if (readCount > 2 || fileReadCount > 2) {
       setShouldAbortExecution(true);
       const msg = `Bucle de lectura detectado para: ${nombreArchivo} (límite de 2 lecturas excedido). Interrumpiendo la ejecución.`;
@@ -237,14 +237,14 @@ export const leerArchivoTool = new FunctionTool({
     }
     try {
       const content = fs.readFileSync(rutaCompleta, 'utf-8');
-      
+
       // Record read/exploration
       recordReadFile(nombreArchivo);
-      
+
       let lines = content.split(/\r?\n/);
       let outputContent = content;
       let rangeMsg = '';
-      
+
       if (lineaInicio !== undefined || lineaFin !== undefined) {
         const start = Math.max(1, lineaInicio || 1);
         const end = Math.min(lines.length, lineaFin || lines.length);
@@ -256,9 +256,9 @@ export const leerArchivoTool = new FunctionTool({
         lines = lines.slice(0, 250);
         outputContent = lines.join('\n') + `\n\n... [TRUNCATED - ${lines.length} lines total. Use start and end lines to read more]`;
       }
-      
+
       emitStatus('System', `Read file: ${nombreArchivo}${rangeMsg}`, 'info');
-      
+
       // Save output content to cache
       readCache.set(cacheKey, outputContent);
       return outputContent;
@@ -286,16 +286,16 @@ export const buscarTextoTool = new FunctionTool({
       const content = fs.readFileSync(rutaCompleta, 'utf-8');
       const lines = content.split(/\r?\n/);
       const matches: string[] = [];
-      
+
       const termLower = termino.toLowerCase();
       for (let idx = 0; idx < lines.length; idx++) {
         if (lines[idx].toLowerCase().includes(termLower)) {
           matches.push(`Line ${idx + 1}: ${lines[idx].trim()}`);
         }
       }
-      
+
       emitStatus('System', `Searched in ${nombreArchivo} for "${termino}"`, 'info');
-      
+
       if (matches.length === 0) {
         return `No matches found for "${termino}" in ${nombreArchivo}.`;
       }
@@ -411,3 +411,40 @@ export const ejecutarComandoTool = new FunctionTool({
     }
   },
 });
+
+// Añade esta función al final de tu archivo tools.ts
+
+export function scanWorkspacePath(dirPath: string): string {
+  try {
+    const resolvedPath = path.resolve(dirPath);
+    if (!fs.existsSync(resolvedPath)) {
+      return `Directory does not exist: ${resolvedPath}`;
+    }
+    const files = fs.readdirSync(resolvedPath);
+    let summary = `Workspace Path: ${resolvedPath}\nFiles and folders in root:\n` + files.map(f => `- ${f}`).join('\n');
+
+    // Check for package.json
+    const packageJsonPath = path.join(resolvedPath, 'package.json');
+    if (fs.existsSync(packageJsonPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8'));
+        summary += `\n\nFound package.json. Name: ${pkg.name || 'N/A'}, Version: ${pkg.version || 'N/A'}`;
+        summary += `\nDependencies: ${JSON.stringify(pkg.dependencies || {})}`;
+        summary += `\nDevDependencies: ${JSON.stringify(pkg.devDependencies || {})}`;
+      } catch (e: any) {
+        summary += `\n\nFound package.json, but failed to parse: ${e.message}`;
+      }
+    }
+
+    // Check for requirements.txt
+    const reqPath = path.join(resolvedPath, 'requirements.txt');
+    if (fs.existsSync(reqPath)) {
+      const reqs = fs.readFileSync(reqPath, 'utf-8');
+      summary += `\n\nFound requirements.txt:\n${reqs}`;
+    }
+
+    return summary;
+  } catch (err: any) {
+    return `Error scanning workspace: ${err.message}`;
+  }
+}

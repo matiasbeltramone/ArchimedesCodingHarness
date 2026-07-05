@@ -1,0 +1,169 @@
+import { LlmAgent, InMemoryRunner } from '@google/adk';
+import {
+    emitStatus,
+    startTrackingRun,
+    recordThought,
+    finishTrackingRun
+} from '../../events.js';
+import { createAgentRun, updateAgentRun, logAgentEvent } from '../../db.js';
+import { getShouldAbortExecution, setShouldAbortExecution } from '../../llm.js';
+import { clearReadCache } from '../../tools.js';
+
+function getOrchestratorName(lang: string): string {
+    return lang === 'es' ? 'Orquestador' : 'Orchestrator';
+}
+
+export async function ejecutarAgente(
+    agent: LlmAgent,
+    prompt: string,
+    workspacePath: string,
+    language: string,
+    image?: string
+): Promise<string> {
+    clearReadCache();
+    setShouldAbortExecution(false);
+
+    const orchestrator = getOrchestratorName(language);
+    const initMsg = language === 'es'
+        ? `Iniciando tarea de ${agent.name}...`
+        : `Starting task for ${agent.name}...`;
+
+    emitStatus(orchestrator, initMsg, 'action');
+
+    // Ahora usamos workspacePath inyectado, no el global
+    const runId = await createAgentRun({
+        workspace_path: workspacePath,
+        agent_name: agent.name,
+        prompt
+    });
+
+    startTrackingRun(agent.name);
+    const thoughtStart = Date.now();
+    let firstResponseReceived = false;
+
+    const runner = new InMemoryRunner({ agent, appName: 'multi_agent_app' });
+    const parts: any[] = [{ text: prompt }];
+
+    if (image) {
+        const match = image.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+            parts.push({
+                inlineData: {
+                    mimeType: match[1],
+                    data: match[2]
+                }
+            });
+        } else {
+            parts.push({
+                inlineData: {
+                    mimeType: 'image/jpeg',
+                    data: image
+                }
+            });
+        }
+    }
+    const userMessage = { role: 'user', parts };
+
+    let finalResponse = '';
+    let turnCount = 0;
+    let maxTurns = 5;
+
+    if (agent.name === 'AgentCoach' || agent.name === 'AgentAnalyst') {
+        maxTurns = 4;
+    } else if (agent.name === 'AgentDeveloper') {
+        maxTurns = 10;
+    }
+
+    try {
+        for await (const event of runner.runEphemeral({
+            userId: 'user_123',
+            newMessage: userMessage
+        })) {
+            if (getShouldAbortExecution()) {
+                setShouldAbortExecution(false);
+                const abortWarning = language === 'es'
+                    ? `[Cancelado] La ejecución del agente fue cancelada por el usuario.`
+                    : `[Cancelled] Agent execution was cancelled by the user.`;
+                emitStatus(agent.name, abortWarning, 'error');
+                await logAgentEvent(runId, { event_type: 'error', message: abortWarning });
+                await updateAgentRun(runId, { response: finalResponse, status: 'aborted', turns_count: turnCount });
+                throw new Error(abortWarning);
+            }
+
+            if (!firstResponseReceived) {
+                firstResponseReceived = true;
+                recordThought(Date.now() - thoughtStart);
+            }
+            console.log(`[${agent.name} EVENT]:`, JSON.stringify(event));
+
+            turnCount++;
+            if (turnCount > maxTurns) {
+                const loopWarning = language === 'es'
+                    ? `[Bucle Detectado] El agente ${agent.name} ha alcanzado el límite de ${maxTurns} turnos. Deteniendo la ejecución para evitar consumo infinito.`
+                    : `[Loop Detected] Agent ${agent.name} reached the threshold of ${maxTurns} turns. Halting execution to prevent infinite loop.`;
+                emitStatus(agent.name, loopWarning, 'error');
+                await logAgentEvent(runId, { event_type: 'error', message: loopWarning });
+                await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });
+                throw new Error(loopWarning);
+            }
+
+            // 1. Process thoughts/reasoning and texts
+            if (event && (event as any).content && (event as any).content.parts) {
+                for (const part of (event as any).content.parts) {
+                    if (part.thought && part.text) {
+                        // Live reasoning
+                        const reasoningStr = part.text.trim();
+                        emitStatus(agent.name, `Reasoning: ${reasoningStr}`, 'info');
+                        await logAgentEvent(runId, { event_type: 'thought', message: reasoningStr });
+                    } else if (part.text && !part.thought) {
+                        const chunk = part.text.trim();
+                        if (chunk.length > 0) {
+                            finalResponse = chunk;
+                        }
+                    }
+                }
+            }
+
+            // 2. Process tool calls
+            if (event && (event as any).actions && (event as any).actions.toolCalls) {
+                for (const call of (event as any).actions.toolCalls) {
+                    if (call.functionCall) {
+                        const callMsg = language === 'es'
+                            ? `Llamando herramienta: ${call.functionCall.name} con parámetros: ${JSON.stringify(call.functionCall.args)}`
+                            : `Calling tool: ${call.functionCall.name} with parameters: ${JSON.stringify(call.functionCall.args)}`;
+                        emitStatus(agent.name, callMsg, 'action');
+                        await logAgentEvent(runId, {
+                            event_type: 'tool_call',
+                            message: callMsg,
+                            meta: { name: call.functionCall.name, args: call.functionCall.args }
+                        });
+                    }
+                }
+            }
+
+            // 3. Process tool responses
+            if (event && (event as any).actions && (event as any).actions.toolResponses) {
+                for (const resp of (event as any).actions.toolResponses) {
+                    const respMsg = language === 'es'
+                        ? `Respuesta de herramienta: ${JSON.stringify(resp.response || resp.output)}`
+                        : `Tool response: ${JSON.stringify(resp.response || resp.output)}`;
+                    emitStatus(agent.name, respMsg, 'info');
+                    await logAgentEvent(runId, {
+                        event_type: 'tool_response',
+                        message: respMsg,
+                        meta: { response: resp.response || resp.output }
+                    });
+                }
+            }
+        }
+
+        await updateAgentRun(runId, { response: finalResponse, status: 'success', turns_count: turnCount });
+    } catch (err: any) {
+        await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });
+        throw err;
+    }
+
+    finishTrackingRun();
+    emitStatus(agent.name, finalResponse, 'response');
+    return finalResponse;
+}
