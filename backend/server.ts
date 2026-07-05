@@ -1,107 +1,75 @@
 import express from 'express';
 import cors from 'cors';
-import { initDb, getTelemetryData } from './db.js';
-import { SessionService } from './src/services/session.service.js';
-import { PhaseHandlers, runLearningMode } from './src/orchestrator/phase.runner.js';
-import {
-  clearUpdatesQueue,
-  emitStatus,
-  pendingResolvers
-} from './events.js';
-import { setActiveWorkspacePath, getActiveWorkspacePath } from './tools.js';
-import { activeAbortControllers, setShouldAbortExecution } from './llm.js';
+import { initDb } from './db.ts';
+import { SessionService } from './src/services/session.service.ts';
+import { PhaseHandlers, runLearningMode } from './src/orchestrator/phase.runner.ts';
+import { clearUpdatesQueue, emitStatus, pendingResolvers } from './events.ts';
+import { setActiveWorkspacePath, getActiveWorkspacePath } from './tools.ts';
+import { activeAbortControllers, setShouldAbortExecution } from './llm.ts';
+import { requireAuth, AuthRequest } from './src/middlewares/auth.middleware.ts';
+import { AuthService } from './src/services/auth.service.ts';
 
-// Inicializar DB al arrancar
-initDb().catch(err => console.error('Error initializing db on startup:', err));
-
-function getOrchestratorName(lang: string): string {
-  return lang === 'es' ? 'Orquestador' : 'Orchestrator';
-}
+initDb().catch(err => console.error('Error initializing db:', err));
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
+// Helper para nombres
+const getOrchestratorName = (lang: string) => lang === 'es' ? 'Orquestador' : 'Orchestrator';
+
 // ==========================================
-// ENDPOINTS DE ESTADO Y CONFIGURACIÓN
+// AUTH ROUTES (PÚBLICAS)
+// ==========================================
+app.post('/auth/register', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    res.json(await AuthService.register(email, password));
+  } catch (err: any) { res.status(400).json({ error: err.message }); }
+});
+
+app.post('/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    res.json(await AuthService.login(email, password));
+  } catch (err: any) { res.status(401).json({ error: err.message }); }
+});
+
+// ==========================================
+// API ROUTES (PROTEGIDAS)
 // ==========================================
 
-app.get('/events', (req, res) => {
+app.get('/events', requireAuth, (req, res) => {
   res.json(clearUpdatesQueue());
 });
 
-app.get('/state', async (req, res) => {
-  const currentPath = getActiveWorkspacePath();
-  const session = await SessionService.getOrCreateSession(currentPath);
+app.get('/state', requireAuth, async (req: AuthRequest, res) => {
+  const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
   res.json(session);
 });
 
-app.get('/telemetry', async (req, res) => {
-  try {
-    const data = await getTelemetryData();
-    res.json(data);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/language', async (req, res) => {
+app.post('/language', requireAuth, async (req: AuthRequest, res) => {
   const { lang } = req.body;
-  if (['es', 'en'].includes(lang)) {
-    const currentPath = getActiveWorkspacePath();
-    await SessionService.setLanguage(currentPath, lang);
-
-    const orchestrator = getOrchestratorName(lang);
-    const msg = lang === 'es' ? `Idioma cambiado a Español 🇪🇸` : `Language changed to English 🇬🇧`;
-    emitStatus(orchestrator, msg, 'info');
-
-    res.json({ success: true, language: lang });
-  } else {
-    res.status(400).json({ error: 'Language not supported' });
-  }
+  const session = await SessionService.setLanguage(req.user!.userId, getActiveWorkspacePath(), lang);
+  emitStatus(getOrchestratorName(session.language), lang === 'es' ? `Idioma: Español` : `Language: English`, 'info');
+  res.json({ success: true, language: lang });
 });
 
-app.post('/learning-mode', async (req, res) => {
+app.post('/learning-mode', requireAuth, async (req: AuthRequest, res) => {
   const { active } = req.body;
-  if (typeof active === 'boolean') {
-    const currentPath = getActiveWorkspacePath();
-    const session = await SessionService.setLearningMode(currentPath, active);
-
-    const orchestrator = getOrchestratorName(session.language);
-    const msg = session.language === 'es'
-      ? `Modo aprendizaje (Learning Mode) ${active ? 'activado 🎓' : 'desactivado 🛑'}`
-      : `Learning Mode ${active ? 'activated 🎓' : 'disabled 🛑'}`;
-    emitStatus(orchestrator, msg, 'info');
-
-    res.json({ success: true, learningMode: active });
-  } else {
-    res.status(400).json({ error: 'Parámetro active no válido' });
-  }
+  const session = await SessionService.setLearningMode(req.user!.userId, getActiveWorkspacePath(), active);
+  emitStatus(getOrchestratorName(session.language), `Learning Mode: ${active}`, 'info');
+  res.json({ success: true, learningMode: active });
 });
 
-app.post('/phase/transition', async (req, res) => {
+app.post('/phase/transition', requireAuth, async (req: AuthRequest, res) => {
   const { phase } = req.body;
-  if (['COACH', 'ANALYST', 'DEVELOPER', 'VALIDATOR', 'RELEASE'].includes(phase)) {
-    const currentPath = getActiveWorkspacePath();
-    const session = await SessionService.updateSession(currentPath, { current_phase: phase });
-
-    const orchestrator = getOrchestratorName(session.language);
-    const msg = session.language === 'es'
-      ? `Transición manual exitosa a: ${phase}`
-      : `Successful manual phase transition to: ${phase}`;
-    emitStatus(orchestrator, msg, 'success');
-
-    res.json({ success: true, currentPhase: phase });
-  } else {
-    res.status(400).json({ error: 'Fase no válida' });
-  }
+  const session = await SessionService.transitionPhase(req.user!.userId, getActiveWorkspacePath(), phase);
+  emitStatus(getOrchestratorName(session.language), `Phase: ${phase}`, 'success');
+  res.json({ success: true, currentPhase: phase });
 });
 
-// ==========================================
-// ENDPOINTS DE CONTROL E INTERACCIÓN
-// ==========================================
-
-app.post('/approve', (req, res) => {
+app.post('/approve', requireAuth, (req, res) => {
   const { actionId, approved, feedback } = req.body;
   const resolve = pendingResolvers.get(actionId);
   if (resolve) {
@@ -109,100 +77,58 @@ app.post('/approve', (req, res) => {
     pendingResolvers.delete(actionId);
     res.json({ success: true });
   } else {
-    res.status(404).json({ error: 'Acción no encontrada o ya procesada' });
+    res.status(404).json({ error: 'Action not found' });
   }
 });
 
-app.post('/chat/stop', (req, res) => {
+app.post('/chat/stop', requireAuth, (req, res) => {
   setShouldAbortExecution(true);
-  for (const controller of activeAbortControllers) {
-    try { controller.abort(); } catch (e) { console.error('Error aborting:', e); }
-  }
+  activeAbortControllers.forEach(c => c.abort());
   activeAbortControllers.clear();
-
-  // Obtenemos idioma asumiendo que el cliente configuró el path
-  SessionService.getOrCreateSession(getActiveWorkspacePath()).then(session => {
-    const msg = session.language === 'es'
-      ? 'Solicitud de cancelación recibida. Deteniendo la ejecución...'
-      : 'Cancellation request received. Stopping execution...';
-    emitStatus(getOrchestratorName(session.language), msg, 'warning');
-  });
-
   res.json({ success: true });
 });
 
-app.post('/workspace/setup', (req, res) => {
+app.post('/workspace/setup', requireAuth, (req: AuthRequest, res) => {
   const { workspacePath } = req.body;
   if (workspacePath) setActiveWorkspacePath(workspacePath);
-
   res.json({ status: 'processing' });
 
   (async () => {
     try {
-      const currentPath = getActiveWorkspacePath();
-      const session = await SessionService.getOrCreateSession(currentPath);
-      const orchestrator = getOrchestratorName(session.language);
-
-      emitStatus(orchestrator, `Analizando workspace en: ${currentPath}...`, 'action');
-
-      // Forzamos la fase inicial
+      const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
       const handler = PhaseHandlers['COACH'];
-      const sessionUpdates = await handler(session, "Please analyze my workspace configuration.");
-      await SessionService.updateSession(currentPath, sessionUpdates);
-
-      const finishMsg = session.language === 'es'
-        ? `¡Workspace analizado con éxito! Listo para tu solicitud.`
-        : `Workspace analyzed successfully! Ready for your request.`;
-      emitStatus(orchestrator, finishMsg, 'finish_success');
+      const updates = await handler(session, "Initialize workspace scan.");
+      await SessionService.updateSession(req.user!.userId, session.workspace_path, updates);
+      emitStatus('AgentCoach', 'Workspace scan complete.', 'finish_success');
     } catch (err: any) {
-      emitStatus('System', `Error en setup: ${err.message}`, 'finish_error');
+      emitStatus('System', `Error: ${err.message}`, 'finish_error');
     }
   })();
 });
 
-app.post('/chat', (req, res) => {
+app.post('/chat', requireAuth, (req: AuthRequest, res) => {
   const { prompt, workspacePath, image } = req.body;
   if (workspacePath) setActiveWorkspacePath(workspacePath);
-
   res.json({ status: 'processing' });
 
   (async () => {
     try {
-      const currentPath = getActiveWorkspacePath();
-      const session = await SessionService.getOrCreateSession(currentPath);
-      const orchestrator = getOrchestratorName(session.language);
-
+      const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
       const handler = PhaseHandlers[session.current_phase];
-      if (!handler) {
-        throw new Error(`Handler not implemented for phase: ${session.current_phase}`);
-      }
 
-      emitStatus(orchestrator, `Ejecutando fase: ${session.current_phase}...`, 'action');
+      const updates = await handler(session, prompt, image);
+      const updatedSession = await SessionService.updateSession(req.user!.userId, session.workspace_path, updates);
 
-      // Ejecutar la fase actual
-      const sessionUpdates = await handler(session, prompt, image);
-      const updatedSession = await SessionService.updateSession(currentPath, sessionUpdates);
-
-      // Ejecutar modo aprendizaje si está activo
       if (updatedSession.learning_mode) {
         await runLearningMode(updatedSession, prompt, image);
       }
-
-      const successMsg = session.language === 'es'
-        ? `Fase ${session.current_phase} completada con éxito.`
-        : `Phase ${session.current_phase} completed successfully.`;
-      emitStatus(orchestrator, successMsg, 'finish_success');
-
+      emitStatus(getOrchestratorName(session.language), 'Phase completed.', 'finish_success');
     } catch (err: any) {
-      emitStatus('System', `Fallo ejecutando la fase: ${err.message}`, 'finish_error');
+      emitStatus('System', `Error: ${err.message}`, 'finish_error');
     }
   })();
 });
 
 export function startServer(port: number = 8080) {
-  app.listen(port, () => {
-    console.log(`============================================================`);
-    console.log(`  Servidor Express TS iniciado en http://localhost:${port}`);
-    console.log(`============================================================`);
-  });
+  app.listen(port, () => console.log(`Server running on http://localhost:${port}`));
 }

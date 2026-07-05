@@ -1,20 +1,29 @@
 const BASE_URL = 'http://localhost:8080';
 
+/**
+ * Helper para obtener los headers autorizados.
+ * Si no hay token, el backend rechazará la petición con 401.
+ */
+const getHeaders = () => ({
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
+});
+
 export const api = {
     async fetchState() {
-        const res = await fetch(`${BASE_URL}/state`);
+        const res = await fetch(`${BASE_URL}/state`, { headers: getHeaders() });
         if (!res.ok) throw new Error('Failed to fetch state');
         return res.json();
     },
 
     async fetchEvents() {
-        const res = await fetch(`${BASE_URL}/events`);
+        const res = await fetch(`${BASE_URL}/events`, { headers: getHeaders() });
         if (!res.ok) throw new Error('Failed to fetch events');
         return res.json();
     },
 
     async fetchTelemetry() {
-        const res = await fetch(`${BASE_URL}/telemetry`);
+        const res = await fetch(`${BASE_URL}/telemetry`, { headers: getHeaders() });
         if (!res.ok) throw new Error('Failed to fetch telemetry');
         return res.json();
     },
@@ -22,7 +31,7 @@ export const api = {
     async setupWorkspace(workspacePath: string) {
         const res = await fetch(`${BASE_URL}/workspace/setup`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getHeaders(),
             body: JSON.stringify({ workspacePath })
         });
         if (!res.ok) throw new Error('Setup failed');
@@ -32,7 +41,7 @@ export const api = {
     async sendMessage(prompt: string, workspacePath: string, image: string | null) {
         const res = await fetch(`${BASE_URL}/chat`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getHeaders(),
             body: JSON.stringify({ prompt, workspacePath, image })
         });
         if (!res.ok) throw new Error('Chat failed');
@@ -42,7 +51,7 @@ export const api = {
     async stopAgent() {
         const res = await fetch(`${BASE_URL}/chat/stop`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getHeaders(),
         });
         if (!res.ok) throw new Error('Failed to stop agent');
         return res;
@@ -51,7 +60,7 @@ export const api = {
     async approveAction(actionId: string, approved: boolean, feedback?: string) {
         const res = await fetch(`${BASE_URL}/approve`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getHeaders(),
             body: JSON.stringify({ actionId, approved, feedback })
         });
         if (!res.ok) throw new Error('Approval failed');
@@ -61,7 +70,7 @@ export const api = {
     async toggleLanguage(lang: 'es' | 'en') {
         const res = await fetch(`${BASE_URL}/language`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getHeaders(),
             body: JSON.stringify({ lang })
         });
         if (!res.ok) throw new Error('Failed to change language');
@@ -71,7 +80,7 @@ export const api = {
     async toggleLearningMode(active: boolean) {
         const res = await fetch(`${BASE_URL}/learning-mode`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getHeaders(),
             body: JSON.stringify({ active })
         });
         if (!res.ok) throw new Error('Failed to toggle learning mode');
@@ -81,7 +90,7 @@ export const api = {
     async transitionPhase(phase: string) {
         const res = await fetch(`${BASE_URL}/phase/transition`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getHeaders(),
             body: JSON.stringify({ phase })
         });
         if (!res.ok) throw new Error('Phase transition failed');

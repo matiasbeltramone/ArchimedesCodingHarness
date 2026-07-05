@@ -4,6 +4,7 @@ import { api } from './services/api';
 import { useAgentPolling } from './hooks/useAgentPolling';
 
 // Componentes
+import AuthScreen from './components/auth/AuthScreen';
 import Header from './components/layout/Header';
 import PhaseProgressBar from './components/layout/PhaseProgressBar';
 import AgentSidebar from './components/layout/AgentSidebar';
@@ -13,6 +14,10 @@ import ChatMessage from './components/chat/ChatMessage';
 import ActionApproval from './components/chat/ActionApproval';
 
 export default function App() {
+  // Estado de Autenticación
+  const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
+
+  // Estado Global de la App
   const [language, setLanguage] = useState<'es' | 'en'>('es');
   const t = translations[language];
 
@@ -22,6 +27,7 @@ export default function App() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [learningMode, setLearningMode] = useState(false);
 
+  // Hook personalizado para el polling de eventos del backend
   const {
     logs, addLog,
     isRunning, setIsRunning,
@@ -29,7 +35,12 @@ export default function App() {
     currentPhase, setCurrentPhase
   } = useAgentPolling();
 
-  // Carga inicial de estado desde el backend
+  // Si no hay token, redirigimos a la pantalla de Auth
+  if (!token) {
+    return <AuthScreen onLoginSuccess={setToken} />;
+  }
+
+  // Carga inicial de estado del usuario
   useEffect(() => {
     api.fetchState().then(data => {
       if (data.currentPhase) setCurrentPhase(data.currentPhase);
@@ -110,6 +121,7 @@ export default function App() {
                 <ChatMessage log={{ agent: 'Coach', message: t.welcomeMsg, type: 'response' }} translations={t} language={language} />
               )}
               {logs.map((log, idx) => {
+                // Renderizado condicional según tipo de evento
                 if (log.type.includes('require_confirmation')) {
                   return <ActionApproval key={idx} log={log} translations={t} language={language} />;
                 }

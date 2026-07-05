@@ -1,19 +1,22 @@
-// Asumiendo que tu db.ts está un nivel arriba. Ajusta el path si es necesario.
-import { loadSession, saveSession, DevSession } from '../../db.ts';
+import { loadSession, saveSession, DevSession } from '../../db.js';
 
 export class SessionService {
     /**
-     * Obtiene la sesión actual de la base de datos.
-     * Si no existe una sesión para ese workspace, inicializa una nueva.
+     * Obtiene la sesión actual del usuario en un workspace específico.
+     * Si no existe, inicializa una sesión por defecto vinculada al userId.
      */
-    static async getOrCreateSession(workspacePath: string, defaultLang: string = 'es'): Promise<DevSession> {
-        const session = await loadSession(workspacePath);
+    static async getOrCreateSession(
+        userId: number,
+        workspacePath: string,
+        defaultLang: string = 'es'
+    ): Promise<DevSession> {
+        const session = await loadSession(userId, workspacePath);
         if (session) {
             return session;
         }
 
-        // Estado inicial por defecto
         const newSession: DevSession = {
+            user_id: userId,
             workspace_path: workspacePath,
             current_phase: 'COACH',
             learning_mode: false,
@@ -27,27 +30,40 @@ export class SessionService {
     }
 
     /**
-     * Actualiza propiedades específicas de la sesión sin sobrescribir el resto.
+     * Actualiza propiedades de la sesión para un usuario específico.
      */
-    static async updateSession(workspacePath: string, updates: Partial<DevSession>): Promise<DevSession> {
-        const current = await this.getOrCreateSession(workspacePath);
-        const updatedSession = { ...current, ...updates };
+    static async updateSession(
+        userId: number,
+        workspacePath: string,
+        updates: Partial<DevSession>
+    ): Promise<DevSession> {
+        // Primero obtenemos la sesión existente
+        const current = await this.getOrCreateSession(userId, workspacePath);
+
+        // Fusionamos con los cambios
+        const updatedSession: DevSession = {
+            ...current,
+            ...updates,
+            user_id: userId, // Aseguramos que la integridad se mantenga
+            workspace_path: workspacePath
+        };
 
         await saveSession(updatedSession);
         return updatedSession;
     }
 
     /**
-     * Toggle seguro para el modo aprendizaje
+     * Helpers específicos para acciones comunes
      */
-    static async setLearningMode(workspacePath: string, active: boolean): Promise<DevSession> {
-        return this.updateSession(workspacePath, { learning_mode: active });
+    static async setLearningMode(userId: number, workspacePath: string, active: boolean): Promise<DevSession> {
+        return this.updateSession(userId, workspacePath, { learning_mode: active });
     }
 
-    /**
-     * Cambio de idioma seguro
-     */
-    static async setLanguage(workspacePath: string, lang: string): Promise<DevSession> {
-        return this.updateSession(workspacePath, { language: lang });
+    static async setLanguage(userId: number, workspacePath: string, lang: string): Promise<DevSession> {
+        return this.updateSession(userId, workspacePath, { language: lang });
+    }
+
+    static async transitionPhase(userId: number, workspacePath: string, phase: string): Promise<DevSession> {
+        return this.updateSession(userId, workspacePath, { current_phase: phase });
     }
 }

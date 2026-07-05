@@ -1,7 +1,8 @@
 import pkg from 'pg';
 const { Pool } = pkg;
 
-const pool = new Pool({
+// Exportamos el pool para que AuthService pueda utilizar la misma conexión
+export const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: parseInt(process.env.DB_PORT || '5432'),
   user: process.env.DB_USER || 'dev_user',
@@ -14,23 +15,44 @@ let dbInitialized = false;
 export async function initDb() {
   if (dbInitialized) return;
   try {
-    // 1. Create sessions table
+    // 1. Crear tabla de usuarios
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS dev_sessions (
-        workspace_path TEXT PRIMARY KEY,
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    // NOTA: Eliminamos la tabla anterior porque la llave primaria (workspace_path) ya no es válida.
+    // Ahora necesitamos una llave primaria (id) y una llave única compuesta (user_id + workspace_path).
+    await pool.query(`DROP TABLE IF EXISTS dev_sessions CASCADE;`);
+
+    // 2. Crear tabla de sesiones (Multi-Tenant)
+    await pool.query(`
+      CREATE TABLE dev_sessions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        workspace_path TEXT NOT NULL,
         current_phase TEXT NOT NULL,
         learning_mode BOOLEAN NOT NULL DEFAULT false,
         workspace_context TEXT NOT NULL DEFAULT '',
         especificacion_feature TEXT NOT NULL DEFAULT '',
         language TEXT NOT NULL DEFAULT 'es',
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, workspace_path)
       );
     `);
 
-    // 2. Create agent runs table
+    // 3. Crear tabla de ejecuciones de agentes (ahora vinculada al usuario)
+    // Si la tabla ya existe sin user_id, puede requerir un DROP manual en tu pgAdmin/DBeaver.
+    // Para simplificar, la recrearemos si tu entorno es puramente de desarrollo.
+    await pool.query(`DROP TABLE IF EXISTS agent_runs CASCADE;`);
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS agent_runs (
+      CREATE TABLE agent_runs (
         id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
         workspace_path TEXT NOT NULL,
         agent_name TEXT NOT NULL,
         prompt TEXT NOT NULL,
@@ -41,9 +63,10 @@ export async function initDb() {
       );
     `);
 
-    // 3. Create agent events table
+    // 4. Crear tabla de eventos
+    await pool.query(`DROP TABLE IF EXISTS agent_events CASCADE;`);
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS agent_events (
+      CREATE TABLE agent_events (
         id SERIAL PRIMARY KEY,
         run_id INTEGER REFERENCES agent_runs(id) ON DELETE CASCADE,
         event_type TEXT NOT NULL,
@@ -54,13 +77,14 @@ export async function initDb() {
     `);
 
     dbInitialized = true;
-    console.log('[PostgreSQL] Database initialized and tables verified.');
+    console.log('[PostgreSQL] Database initialized and multi-tenant tables verified.');
   } catch (err: any) {
     console.error('[PostgreSQL] Failed to initialize database: ', err.message);
   }
 }
 
 export interface DevSession {
+  user_id: number;
   workspace_path: string;
   current_phase: string;
   learning_mode: boolean;
@@ -73,9 +97,9 @@ export async function saveSession(session: DevSession) {
   await initDb();
   try {
     await pool.query(`
-      INSERT INTO dev_sessions (workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, updated_at)
-      VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
-      ON CONFLICT (workspace_path) 
+      INSERT INTO dev_sessions (user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+      ON CONFLICT (user_id, workspace_path) 
       DO UPDATE SET 
         current_phase = EXCLUDED.current_phase,
         learning_mode = EXCLUDED.learning_mode,
@@ -84,6 +108,7 @@ export async function saveSession(session: DevSession) {
         language = EXCLUDED.language,
         updated_at = CURRENT_TIMESTAMP;
     `, [
+      session.user_id,
       session.workspace_path,
       session.current_phase,
       session.learning_mode,
@@ -91,23 +116,24 @@ export async function saveSession(session: DevSession) {
       session.especificacion_feature,
       session.language
     ]);
-    console.log(`[PostgreSQL] Session saved/updated for workspace: ${session.workspace_path}`);
+    console.log(`[PostgreSQL] Session saved/updated for user ${session.user_id} on workspace: ${session.workspace_path}`);
   } catch (err: any) {
     console.error('[PostgreSQL] Error saving session to database: ', err.message);
   }
 }
 
-export async function loadSession(workspacePath: string): Promise<DevSession | null> {
+export async function loadSession(userId: number, workspacePath: string): Promise<DevSession | null> {
   await initDb();
   try {
     const res = await pool.query(`
-      SELECT workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language
+      SELECT user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language
       FROM dev_sessions
-      WHERE workspace_path = $1
-    `, [workspacePath]);
+      WHERE user_id = $1 AND workspace_path = $2
+    `, [userId, workspacePath]);
     if (res.rows.length > 0) {
       const row = res.rows[0];
       return {
+        user_id: row.user_id,
         workspace_path: row.workspace_path,
         current_phase: row.current_phase,
         learning_mode: row.learning_mode,
@@ -122,15 +148,18 @@ export async function loadSession(workspacePath: string): Promise<DevSession | n
   return null;
 }
 
-// Telemetry Helpers
-export async function createAgentRun(run: { workspace_path: string; agent_name: string; prompt: string }): Promise<number> {
+// ==========================================
+// TELEMETRY HELPERS (Ahora con User ID)
+// ==========================================
+
+export async function createAgentRun(run: { user_id: number; workspace_path: string; agent_name: string; prompt: string }): Promise<number> {
   await initDb();
   try {
     const res = await pool.query(`
-      INSERT INTO agent_runs (workspace_path, agent_name, prompt, status)
-      VALUES ($1, $2, $3, 'processing')
+      INSERT INTO agent_runs (user_id, workspace_path, agent_name, prompt, status)
+      VALUES ($1, $2, $3, $4, 'processing')
       RETURNING id;
-    `, [run.workspace_path, run.agent_name, run.prompt]);
+    `, [run.user_id, run.workspace_path, run.agent_name, run.prompt]);
     return res.rows[0].id;
   } catch (err: any) {
     console.error('[PostgreSQL] Error creating agent run entry:', err.message);
@@ -165,23 +194,30 @@ export async function logAgentEvent(runId: number, event: { event_type: string; 
   }
 }
 
-export async function getTelemetryData() {
+export async function getTelemetryData(userId: number) {
   await initDb();
   try {
-    // Get all runs ordered by creation date
+    // Filtramos las ejecuciones basándonos únicamente en el usuario activo
     const runsRes = await pool.query(`
-      SELECT id, workspace_path, agent_name, prompt, response, status, turns_count, created_at
+      SELECT id, user_id, workspace_path, agent_name, prompt, response, status, turns_count, created_at
       FROM agent_runs
+      WHERE user_id = $1
       ORDER BY created_at DESC
       LIMIT 100;
-    `);
+    `, [userId]);
 
-    // Get all events for these runs
+    if (runsRes.rows.length === 0) {
+      return { runs: [], events: [] };
+    }
+
+    // Extraemos los IDs de esas ejecuciones para buscar sus eventos anidados
+    const runIds = runsRes.rows.map(r => r.id);
     const eventsRes = await pool.query(`
       SELECT id, run_id, event_type, message, meta, created_at
       FROM agent_events
+      WHERE run_id = ANY($1::int[])
       ORDER BY created_at ASC;
-    `);
+    `, [runIds]);
 
     return {
       runs: runsRes.rows,

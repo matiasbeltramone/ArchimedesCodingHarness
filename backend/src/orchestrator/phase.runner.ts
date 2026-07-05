@@ -1,5 +1,5 @@
 import { DevSession } from '../../db.js';
-import { agentCoach, agentAnalyst, agentDeveloper, agentSocrates } from '../../agents.js'; // Ajusta el path a tu agent.ts
+import { agentCoach, agentAnalyst, agentDeveloper, agentSocrates, agentValidator, agentReleaseManager } from '../../agents.js'; // Ajusta el path a tu agent.ts
 import { ejecutarAgente } from '../utils/llm-runner.js';
 import { scanWorkspacePath } from '../../tools.js';
 import { emitStatus } from '../../events.js';
@@ -40,6 +40,26 @@ export const PhaseHandlers: Record<string, PhaseHandler> = {
         // El Developer no cambia el contexto de texto en la BD, pero avanza la fase
         return {
             current_phase: 'VALIDATOR'
+        };
+    },
+
+    VALIDATOR: async (session, prompt, image) => {
+        const promptVal = `Context of Workspace: ${session.workspace_context}\nSpecification: ${session.especificacion_feature}\nValidation prompt: "${prompt}". Verify the implementation and ensure all tests and lint checks pass.`;
+
+        await ejecutarAgente(agentValidator, promptVal, session.workspace_path, session.language, image);
+
+        return {
+            current_phase: 'RELEASE'
+        };
+    },
+
+    RELEASE: async (session, prompt, image) => {
+        const promptRelease = `Context of Workspace: ${session.workspace_context}\nSpecification: ${session.especificacion_feature}\nRelease prompt: "${prompt}". Bump the package version, update CHANGELOG.md, and document the changes.`;
+
+        await ejecutarAgente(agentReleaseManager, promptRelease, session.workspace_path, session.language, image);
+
+        return {
+            current_phase: 'COACH' // Loop back to the beginning
         };
     }
 };
