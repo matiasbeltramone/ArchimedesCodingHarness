@@ -13,16 +13,12 @@ const translations = {
     learningMode: 'Modo Aprendizaje',
     connected: 'Conectado a Gemma 4',
     activePhase: 'Fase Activa',
-    coachPhase: '1. Coach (Workspace)',
-    analystPhase: '2. Analista (Especificación)',
-    developerPhase: '3. Desarrollo (Código)',
-    validatorPhase: '4. Validación (QA)',
-    releasePhase: '5. Release & GitFlow',
+    coachPhase: '1. Detección de Contexto',
+    analystPhase: '2. Análisis de Feature',
+    developerPhase: '3. Desarrollo de Solución',
     
     startAnalyst: 'Iniciar Análisis de Feature ➔',
-    startDeveloper: 'Iniciar Desarrollo de Feature ➔',
-    startValidator: 'Iniciar Validación & QA ➔',
-    startRelease: 'Iniciar Release & GitFlow ➔',
+    startDeveloper: 'Iniciar Desarrollo & Solución ➔',
     startNewCycle: 'Comenzar Nuevo Ciclo ➔',
     
     workspaceTitle: 'Workspace Activo',
@@ -91,16 +87,12 @@ const translations = {
     learningMode: 'Learning Mode',
     connected: 'Connected to Gemma 4',
     activePhase: 'Active Phase',
-    coachPhase: '1. Coach (Workspace)',
-    analystPhase: '2. Analyst (Specification)',
-    developerPhase: '3. Developer (Code)',
-    validatorPhase: '4. Validator (QA)',
-    releasePhase: '5. Release & GitFlow',
+    coachPhase: '1. Context & Setup',
+    analystPhase: '2. Feature Analysis',
+    developerPhase: '3. Development & Solution',
     
     startAnalyst: 'Start Feature Analysis ➔',
-    startDeveloper: 'Start Feature Development ➔',
-    startValidator: 'Start Validation & QA ➔',
-    startRelease: 'Start Release & GitFlow ➔',
+    startDeveloper: 'Start Development & Solution ➔',
     startNewCycle: 'Start New Cycle ➔',
     
     workspaceTitle: 'Active Workspace',
@@ -192,6 +184,93 @@ function CollapsibleLog({ log, t }: { log: EventLog; t: any }) {
   );
 }
 
+function appendNewEvents(prevLogs: EventLog[], newEvents: EventLog[]): EventLog[] {
+  const combined = [...prevLogs, ...newEvents];
+  const finishedAgents = newEvents
+    .filter(e => e.type === 'agent_run_summary')
+    .map(e => e.agent);
+  if (finishedAgents.length > 0) {
+    return combined.filter(e => !(finishedAgents.includes(e.agent) && e.type.startsWith('agent_activity_')));
+  }
+  return combined;
+}
+
+function AgentRunSummaryCard({ summary, t, language }: { summary: any; t: any; language: string }) {
+  const [isOpen, setIsOpen] = useState(true);
+  const durationSec = (summary.durationMs / 1000).toFixed(1);
+  const workedText = language === 'es' 
+    ? `Trabajó durante ${durationSec}s` 
+    : `Worked for ${durationSec}s`;
+
+  return (
+    <div className="self-center w-full max-w-xl bg-gray-950/40 border border-white/5 rounded-2xl overflow-hidden shadow-xl my-2 backdrop-blur-md">
+      {/* Header */}
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full flex items-center justify-between px-4 py-3 bg-white/5 hover:bg-white/10 transition text-left text-xs font-semibold text-gray-300 focus:outline-none"
+      >
+        <div className="flex items-center gap-2">
+          <span className="text-indigo-400">🤖</span>
+          <span>{summary.agentName}</span>
+          <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full font-normal">
+            {workedText}
+          </span>
+        </div>
+        <span className="text-gray-500 text-[10px]">
+          {isOpen ? '▲' : '▼'}
+        </span>
+      </button>
+
+      {/* Body */}
+      {isOpen && (
+        <div className="p-4 flex flex-col gap-2.5 bg-black/20 border-t border-white/5">
+          {summary.activities && summary.activities.map((act: any, idx: number) => {
+            if (act.type === 'thought') {
+              const sec = (act.meta?.durationMs / 1000).toFixed(1);
+              return (
+                <div key={idx} className="flex items-center gap-2 text-[11px] text-gray-400 ml-2">
+                  <span className="text-amber-400 text-xs">⚡</span>
+                  <span>{language === 'es' ? `Pensó durante ${sec}s` : `Thought for ${sec}s`}</span>
+                </div>
+              );
+            }
+            if (act.type === 'explore') {
+              const base = act.meta?.filename.split('/').pop() || act.meta?.filename;
+              return (
+                <div key={idx} className="flex items-center gap-2 text-[11px] text-gray-400 ml-2">
+                  <span className="text-sky-400 text-xs">📂</span>
+                  <span>{language === 'es' ? `Exploró el archivo:` : `Explored file:`} <code className="text-indigo-300 font-mono">{base}</code></span>
+                </div>
+              );
+            }
+            if (act.type === 'edit') {
+              const base = act.meta?.filename.split('/').pop() || act.meta?.filename;
+              const ext = act.meta?.ext || 'TS';
+              let extBg = 'bg-blue-500/10 text-blue-300 border-blue-500/20';
+              if (['PY'].includes(ext)) extBg = 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20';
+              if (['JSON'].includes(ext)) extBg = 'bg-amber-500/10 text-amber-300 border-amber-500/20';
+              if (['MD', 'TXT'].includes(ext)) extBg = 'bg-gray-500/10 text-gray-300 border-gray-500/20';
+
+              return (
+                <div key={idx} className="flex items-center gap-2 text-[11px] text-gray-300 ml-2">
+                  <span className="text-emerald-400 text-xs">✏️</span>
+                  <span>{language === 'es' ? 'Editó' : 'Edited'}</span>
+                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${extBg}`}>{ext}</span>
+                  <code className="text-gray-200 font-mono font-semibold">{base}</code>
+                  <span className="text-emerald-400 font-mono font-bold">+{act.meta?.added}</span>
+                  <span className="text-red-400 font-mono font-bold">-{act.meta?.deleted}</span>
+                </div>
+              );
+            }
+            return null;
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState<'es' | 'en'>('es');
@@ -206,6 +285,8 @@ export default function App() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [currentPhase, setCurrentPhase] = useState<'COACH' | 'ANALYST' | 'DEVELOPER' | 'VALIDATOR' | 'RELEASE'>('COACH');
   const [learningMode, setLearningMode] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Sync initial log or switch initial log language dynamically
   useEffect(() => {
@@ -260,7 +341,7 @@ export default function App() {
         if (evRes.ok) {
           const newEvents = await evRes.json();
           if (newEvents.length > 0) {
-            setLogs(prev => [...prev, ...newEvents]);
+            setLogs(prev => appendNewEvents(prev, newEvents));
           }
         }
       }
@@ -285,7 +366,7 @@ export default function App() {
         if (evRes.ok) {
           const newEvents = await evRes.json();
           if (newEvents.length > 0) {
-            setLogs(prev => [...prev, ...newEvents]);
+            setLogs(prev => appendNewEvents(prev, newEvents));
           }
         }
       }
@@ -309,7 +390,7 @@ export default function App() {
         if (evRes.ok) {
           const newEvents = await evRes.json();
           if (newEvents.length > 0) {
-            setLogs(prev => [...prev, ...newEvents]);
+            setLogs(prev => appendNewEvents(prev, newEvents));
           }
         }
       }
@@ -349,7 +430,7 @@ export default function App() {
         if (response.ok) {
           const newEvents: EventLog[] = await response.json();
           if (newEvents.length > 0) {
-            setLogs(prev => [...prev, ...newEvents]);
+            setLogs(prev => appendNewEvents(prev, newEvents));
             
             // Actualizar agente activo
             const lastAction = [...newEvents].reverse().find(e => e.type === 'action');
@@ -375,18 +456,30 @@ export default function App() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim() || isRunning) return;
+    if (!prompt.trim() && !selectedImage) return;
+    if (isRunning) return;
 
     const userPrompt = prompt.trim();
+    const userImage = selectedImage;
     setPrompt('');
-    setLogs(prev => [...prev, { agent: t.you, message: userPrompt, type: 'user' }]);
+    setSelectedImage(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+
+    setLogs(prev => [...prev, { 
+      agent: t.you, 
+      message: userPrompt || (language === 'es' ? 'Imagen enviada' : 'Image sent'), 
+      type: 'user',
+      meta: userImage ? { image: userImage } : undefined
+    }]);
     setIsRunning(true);
 
     try {
       const response = await fetch('http://localhost:8080/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: userPrompt, workspacePath })
+        body: JSON.stringify({ prompt: userPrompt, workspacePath, image: userImage })
       });
 
       if (!response.ok) {
@@ -472,20 +565,6 @@ export default function App() {
             <span className={`w-2 h-2 rounded-full ${currentPhase === 'DEVELOPER' ? 'bg-sky-400 shadow-lg shadow-sky-500/50' : 'bg-transparent border border-gray-600'}`}></span>
             {t.developerPhase}
           </div>
-
-          <span className="text-gray-700">➔</span>
-
-          <div className={`flex items-center gap-1.5 transition ${currentPhase === 'VALIDATOR' ? 'text-emerald-400 font-bold' : 'text-gray-500'}`}>
-            <span className={`w-2 h-2 rounded-full ${currentPhase === 'VALIDATOR' ? 'bg-emerald-400 shadow-lg shadow-emerald-500/50' : 'bg-transparent border border-gray-600'}`}></span>
-            {t.validatorPhase}
-          </div>
-
-          <span className="text-gray-700">➔</span>
-
-          <div className={`flex items-center gap-1.5 transition ${currentPhase === 'RELEASE' ? 'text-amber-400 font-bold' : 'text-gray-500'}`}>
-            <span className={`w-2 h-2 rounded-full ${currentPhase === 'RELEASE' ? 'bg-amber-400 shadow-lg shadow-amber-500/50' : 'bg-transparent border border-gray-600'}`}></span>
-            {t.releasePhase}
-          </div>
         </div>
 
         <div>
@@ -507,22 +586,6 @@ export default function App() {
           )}
           {currentPhase === 'DEVELOPER' && (
             <button
-              onClick={() => handleTransition('VALIDATOR')}
-              className="px-4 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white transition shadow-lg shadow-emerald-500/20"
-            >
-              {t.startValidator}
-            </button>
-          )}
-          {currentPhase === 'VALIDATOR' && (
-            <button
-              onClick={() => handleTransition('RELEASE')}
-              className="px-4 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-gray-950 transition shadow-lg shadow-amber-500/20"
-            >
-              {t.startRelease}
-            </button>
-          )}
-          {currentPhase === 'RELEASE' && (
-            <button
               onClick={() => handleTransition('COACH')}
               className="px-4 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-blue-500 to-cyan-600 hover:from-blue-400 hover:to-cyan-500 text-white transition shadow-lg shadow-blue-500/20"
             >
@@ -542,8 +605,15 @@ export default function App() {
                 return (
                   <div key={idx} className="self-end max-w-[80%] flex flex-col gap-1 items-end animate-fade-in">
                     <span className="text-xs text-gray-400 font-semibold px-2">{t.you}</span>
-                    <div className="bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed shadow-lg shadow-indigo-600/10">
-                      {log.message}
+                    <div className="bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed shadow-lg shadow-indigo-600/10 flex flex-col gap-2">
+                      {log.meta?.image && (
+                        <img 
+                          src={log.meta.image} 
+                          alt="Uploaded content" 
+                          className="max-w-xs max-h-48 rounded-lg object-contain border border-white/10" 
+                        />
+                      )}
+                      {log.message && <div>{log.message}</div>}
                     </div>
                   </div>
                 );
@@ -759,6 +829,38 @@ export default function App() {
                   </div>
                 );
               }
+              if (log.type === 'agent_run_summary') {
+                return <AgentRunSummaryCard key={idx} summary={log.meta} t={t} language={language} />;
+              }
+              if (log.type === 'agent_activity_explore') {
+                const base = log.meta?.filename.split('/').pop() || log.meta?.filename;
+                return (
+                  <div key={idx} className="self-center w-full max-w-xl flex items-center gap-2 text-[11px] text-gray-500 py-1 px-4 animate-fade-in">
+                    <span>📂</span> {language === 'es' ? 'Explorando' : 'Explored'}: <span className="font-mono text-gray-400">{base}</span>
+                  </div>
+                );
+              }
+              if (log.type === 'agent_activity_edit') {
+                const base = log.meta?.filename.split('/').pop() || log.meta?.filename;
+                const ext = log.meta?.ext || 'TS';
+                let extBg = 'bg-blue-500/10 text-blue-300 border-blue-500/20';
+                if (['PY'].includes(ext)) extBg = 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20';
+                if (['JSON'].includes(ext)) extBg = 'bg-amber-500/10 text-amber-300 border-amber-500/20';
+                if (['MD', 'TXT'].includes(ext)) extBg = 'bg-gray-500/10 text-gray-300 border-gray-500/20';
+                return (
+                  <div key={idx} className="self-center w-full max-w-xl flex items-center gap-2 text-[11px] text-gray-300 py-1 px-4 animate-fade-in">
+                    <span>✏️</span> {language === 'es' ? 'Editando' : 'Editing'} <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${extBg}`}>{ext}</span> <span className="font-mono text-gray-200">{base}</span> <span className="text-emerald-400 font-bold">+{log.meta?.added}</span> <span className="text-red-400 font-bold">-{log.meta?.deleted}</span>
+                  </div>
+                );
+              }
+              if (log.type === 'agent_activity_thought') {
+                const sec = (log.meta?.durationMs / 1000).toFixed(1);
+                return (
+                  <div key={idx} className="self-center w-full max-w-xl flex items-center gap-2 text-[11px] text-gray-500 py-1 px-4 animate-fade-in">
+                    <span>⚡</span> {language === 'es' ? `Pensando por ${sec}s` : `Thought for ${sec}s`}
+                  </div>
+                );
+              }
               // Logs o eventos del sistema decorados
               let colorClasses = "text-gray-400 border-white/5 bg-white/5";
               if (log.type === 'action') colorClasses = "text-sky-400 border-sky-500/20 bg-sky-500/5";
@@ -775,8 +877,67 @@ export default function App() {
             <div ref={chatEndRef} />
           </div>
 
+          {/* Image Preview Banner */}
+          {selectedImage && (
+            <div className="px-4 py-2 border-t border-white/5 bg-gray-950/40 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <img 
+                  src={selectedImage} 
+                  alt="Preview" 
+                  className="w-10 h-10 rounded-lg object-cover border border-white/10" 
+                />
+                <span className="text-xs text-gray-400">
+                  {language === 'es' ? 'Imagen cargada lista para enviar' : 'Image loaded, ready to send'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedImage(null);
+                  if (fileInputRef.current) fileInputRef.current.value = '';
+                }}
+                className="text-xs text-red-400 hover:text-red-300 font-semibold px-2 py-1 rounded bg-red-500/10 hover:bg-red-500/20 transition"
+              >
+                {language === 'es' ? 'Eliminar' : 'Remove'}
+              </button>
+            </div>
+          )}
+
           {/* Form */}
-          <form onSubmit={handleSubmit} className="p-4 border-t border-white/5 bg-gray-950/20 flex gap-3">
+          <form onSubmit={handleSubmit} className="p-4 border-t border-white/5 bg-gray-950/20 flex gap-3 items-center">
+            {/* Hidden File Input */}
+            <input 
+              type="file" 
+              ref={fileInputRef}
+              accept="image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  const reader = new FileReader();
+                  reader.onload = (ev) => {
+                    if (ev.target?.result) {
+                      setSelectedImage(ev.target.result as string);
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }
+              }}
+              className="hidden" 
+            />
+
+            {/* Image Upload Button */}
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => fileInputRef.current?.click()}
+              className="p-3 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition disabled:opacity-50 flex items-center justify-center shrink-0"
+              title={language === 'es' ? 'Subir imagen' : 'Upload image'}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375 0 1 1-.75 0 .375 0 0 1 .75 0Z" />
+              </svg>
+            </button>
+
             <input
               type="text"
               value={prompt}
@@ -787,8 +948,8 @@ export default function App() {
             />
             <button
               type="submit"
-              disabled={isRunning || !prompt.trim()}
-              className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 disabled:opacity-50 text-white font-semibold text-sm px-6 rounded-xl transition shadow-lg shadow-indigo-600/20"
+              disabled={isRunning || (!prompt.trim() && !selectedImage)}
+              className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 disabled:opacity-50 text-white font-semibold text-sm px-6 rounded-xl transition shadow-lg shadow-indigo-600/20 py-3 shrink-0"
             >
               {t.sendBtn}
             </button>

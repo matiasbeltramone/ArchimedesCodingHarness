@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
-import { emitStatus, pendingResolvers } from './events.js';
+import { emitStatus, pendingResolvers, recordReadFile, recordWriteFile } from './events.js';
 
 const execAsync = promisify(exec);
 
@@ -16,6 +16,32 @@ export function getActiveWorkspacePath() {
 
 export function setActiveWorkspacePath(newPath: string) {
   activeWorkspacePath = path.resolve(newPath);
+}
+
+function calculateDiff(oldContent: string, newContent: string): { added: number; deleted: number } {
+  const oldLines = oldContent.split(/\r?\n/);
+  const newLines = newContent.split(/\r?\n/);
+  const m = oldLines.length;
+  const n = newLines.length;
+  
+  if (m * n > 4000000) {
+    return { added: Math.max(0, n - m), deleted: Math.max(0, m - n) };
+  }
+  
+  const dp = Array(n + 1).fill(0);
+  let prev = Array(n + 1).fill(0);
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (oldLines[i - 1] === newLines[j - 1]) {
+        dp[j] = prev[j - 1] + 1;
+      } else {
+        dp[j] = Math.max(dp[j - 1], prev[j]);
+      }
+    }
+    prev = [...dp];
+  }
+  const lcs = dp[n];
+  return { added: n - lcs, deleted: m - lcs };
 }
 
 export const escribirArchivoTool = new FunctionTool({
@@ -51,7 +77,18 @@ export const escribirArchivoTool = new FunctionTool({
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
+      
+      let oldContent = '';
+      if (fs.existsSync(rutaCompleta)) {
+        oldContent = fs.readFileSync(rutaCompleta, 'utf-8');
+      }
+      const { added, deleted } = calculateDiff(oldContent, contenido);
+      
       fs.writeFileSync(rutaCompleta, contenido, 'utf-8');
+      
+      // Record write details
+      recordWriteFile(nombreArchivo, added, deleted);
+      
       emitStatus('System', `File written successfully: ${nombreArchivo}`, 'success');
       return `Success: File written successfully to ${rutaCompleta}`;
     } catch (e: any) {
@@ -75,6 +112,10 @@ export const leerArchivoTool = new FunctionTool({
     }
     try {
       const content = fs.readFileSync(rutaCompleta, 'utf-8');
+      
+      // Record read/exploration
+      recordReadFile(nombreArchivo);
+      
       emitStatus('System', `Read file: ${nombreArchivo}`, 'info');
       return content;
     } catch (e: any) {

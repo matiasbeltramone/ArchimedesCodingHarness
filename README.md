@@ -56,3 +56,9 @@ Open the frontend application in your browser. You will be presented with an int
 6. **AgentValidator** validates the implementation using test suites and execution logs.
 7. **AgentReleaseManager** increments the solution's semantic versioning, modifying package configurations and logging to `CHANGELOG.md`.
 8. **AgentGitFlowManager** commits the changes and orchestrates the merging processes.
+
+---
+
+## 📖 Detailed Guides
+* For a comprehensive blueprint on running the harness with **Gemma 4** via **LM Studio** and adding custom skills, see the [Antigravity Multi-Agent Harness Guide](file:///Users/nicolas/Code/gemma_sdk_ag/GUIDE.md).
+

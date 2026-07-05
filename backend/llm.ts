@@ -60,9 +60,30 @@ export class LocalGeminiLlm extends Gemini {
         const textParts = content.parts
           ? content.parts.filter((p: any) => p.text).map((p: any) => p.text).join('\n')
           : '';
+        const inlineParts = content.parts
+          ? content.parts.filter((p: any) => p.inlineData)
+          : [];
         const fcParts = content.parts
           ? content.parts.filter((p: any) => p.functionCall)
           : [];
+
+        let msgContent: any;
+        if (inlineParts.length > 0) {
+          msgContent = [];
+          if (textParts) {
+            msgContent.push({ type: 'text', text: textParts });
+          }
+          for (const ip of inlineParts) {
+            msgContent.push({
+              type: 'image_url',
+              image_url: {
+                url: `data:${ip.inlineData.mimeType};base64,${ip.inlineData.data}`
+              }
+            });
+          }
+        } else {
+          msgContent = textParts;
+        }
 
         if (fcParts.length > 0) {
           const toolCalls = fcParts.map((p: any) => {
@@ -100,7 +121,7 @@ export class LocalGeminiLlm extends Gemini {
         } else {
           messages.push({
             role: role,
-            content: textParts
+            content: msgContent
           });
         }
       }
