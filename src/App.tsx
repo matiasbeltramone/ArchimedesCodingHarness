@@ -271,7 +271,256 @@ function AgentRunSummaryCard({ summary, t, language }: { summary: any; t: any; l
   );
 }
 
+interface RunData {
+  id: number;
+  workspace_path: string;
+  agent_name: string;
+  prompt: string;
+  response: string;
+  status: string;
+  turns_count: number;
+  created_at: string;
+}
+
+interface EventData {
+  id: number;
+  run_id: number;
+  event_type: string;
+  message: string;
+  meta: any;
+  created_at: string;
+}
+
+function TelemetryDashboard({ language, onClose }: { language: 'es' | 'en'; onClose: () => void }) {
+  const [data, setData] = useState<{ runs: RunData[]; events: EventData[] }>({ runs: [], events: [] });
+  const [loading, setLoading] = useState(true);
+  const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
+
+  const fetchTelemetry = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:8080/telemetry');
+      if (res.ok) {
+        const json = await res.json();
+        setData(json);
+      }
+    } catch (err) {
+      console.error('Error fetching telemetry:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTelemetry();
+  }, []);
+
+  // Compute stats
+  const totalRuns = data.runs.length;
+  const successRuns = data.runs.filter(r => r.status === 'success').length;
+  const abortedRuns = data.runs.filter(r => r.status === 'aborted').length;
+  const errorRuns = data.runs.filter(r => r.status === 'error').length;
+  const successRate = totalRuns > 0 ? Math.round((successRuns / totalRuns) * 100) : 0;
+  
+  const avgTurns = totalRuns > 0 
+    ? (data.runs.reduce((acc, r) => acc + (r.turns_count || 0), 0) / totalRuns).toFixed(1)
+    : '0';
+
+  return (
+    <div className="flex-1 flex flex-col overflow-hidden max-w-7xl w-full mx-auto p-6 gap-6">
+      {/* Top Title/Back Bar */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-gray-100 flex items-center gap-2">
+            <span>📊</span> {language === 'es' ? 'Panel de Telemetría e Historial de Agentes' : 'Telemetry Dashboard & Agent History'}
+          </h2>
+          <p className="text-xs text-gray-400 mt-1">
+            {language === 'es' 
+              ? 'Analiza el razonamiento interno, herramientas llamadas y optimizaciones de bucles en tiempo real.' 
+              : 'Analyze internal reasoning, tool execution logs, and loops prevention metrics in real-time.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={fetchTelemetry}
+            className="px-4 py-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5"
+          >
+            <span>🔄</span> {language === 'es' ? 'Actualizar' : 'Refresh'}
+          </button>
+          <button
+            onClick={onClose}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5"
+          >
+            <span>🚪</span> {language === 'es' ? 'Volver al Chat' : 'Back to Chat'}
+          </button>
+        </div>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="bg-gray-900/40 border border-white/5 p-5 rounded-2xl backdrop-blur-md flex flex-col gap-1 shadow-lg">
+          <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">
+            {language === 'es' ? 'Ejecuciones Totales' : 'Total Executions'}
+          </span>
+          <span className="text-3xl font-black text-gray-100">{totalRuns}</span>
+        </div>
+        <div className="bg-gray-900/40 border border-white/5 p-5 rounded-2xl backdrop-blur-md flex flex-col gap-1 shadow-lg">
+          <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest">
+            {language === 'es' ? 'Tasa de Éxito' : 'Success Rate'}
+          </span>
+          <span className="text-3xl font-black text-emerald-400">{successRate}%</span>
+        </div>
+        <div className="bg-gray-900/40 border border-white/5 p-5 rounded-2xl backdrop-blur-md flex flex-col gap-1 shadow-lg">
+          <span className="text-[10px] text-amber-400 font-bold uppercase tracking-widest">
+            {language === 'es' ? 'Promedio de Turnos' : 'Average Turns'}
+          </span>
+          <span className="text-3xl font-black text-amber-400">{avgTurns}</span>
+        </div>
+        <div className="bg-gray-900/40 border border-white/5 p-5 rounded-2xl backdrop-blur-md flex flex-col gap-1 shadow-lg">
+          <span className="text-[10px] text-rose-400 font-bold uppercase tracking-widest">
+            {language === 'es' ? 'Cancelados / Errores' : 'Aborted / Errors'}
+          </span>
+          <span className="text-3xl font-black text-rose-400">{abortedRuns + errorRuns}</span>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex gap-6 overflow-hidden">
+        {/* Left Side: Runs List */}
+        <div className="flex-1 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
+          <div className="p-4 border-b border-white/5 text-xs font-bold text-gray-300 bg-gray-950/20">
+            {language === 'es' ? 'Historial de Ejecuciones Recientes' : 'Recent Runs History'}
+          </div>
+          
+          <div className="flex-1 overflow-y-auto">
+            {loading ? (
+              <div className="flex items-center justify-center h-48 text-xs text-gray-400">
+                <span className="animate-spin mr-2">🔄</span> Loading telemetry data...
+              </div>
+            ) : data.runs.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-48 text-xs text-gray-500 gap-2">
+                <span>📭</span> {language === 'es' ? 'No hay ejecuciones registradas en la base de datos.' : 'No run logs saved in the database yet.'}
+              </div>
+            ) : (
+              <div className="divide-y divide-white/5">
+                {data.runs.map(run => {
+                  const isExpanded = expandedRunId === run.id;
+                  const runEvents = data.events.filter(e => e.run_id === run.id);
+                  const dateStr = new Date(run.created_at).toLocaleString();
+                  
+                  return (
+                    <div key={run.id} className="transition hover:bg-white/[0.01]">
+                      {/* Run Header Row */}
+                      <div
+                        onClick={() => setExpandedRunId(isExpanded ? null : run.id)}
+                        className="p-4 flex items-center justify-between cursor-pointer gap-4"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            run.status === 'success' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
+                            run.status === 'aborted' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
+                            run.status === 'error' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
+                            'bg-blue-500/10 text-blue-400 border border-blue-500/20'
+                          }`}>
+                            {run.status.toUpperCase()}
+                          </span>
+                          <div>
+                            <div className="text-xs font-bold text-gray-200">{run.agent_name}</div>
+                            <div className="text-[10px] text-gray-500 mt-0.5 max-w-lg truncate">{run.prompt}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs">
+                          <span className="text-gray-400 text-[11px] font-medium">{run.turns_count} {language === 'es' ? 'turnos' : 'turns'}</span>
+                          <span className="text-gray-500 text-[10px] hidden md:inline">{dateStr}</span>
+                          <span className="text-gray-400">{isExpanded ? '▼' : '▶'}</span>
+                        </div>
+                      </div>
+
+                      {/* Expanded Section showing reasoning and tool logs */}
+                      {isExpanded && (
+                        <div className="px-6 pb-6 pt-2 bg-gray-950/20 border-t border-white/5 flex flex-col gap-3">
+                          <div className="text-[10px] text-indigo-300 font-bold uppercase tracking-wider mb-1">
+                            {language === 'es' ? 'Detalles de Ejecución y Razonamiento' : 'Execution Details & Reasoning'}
+                          </div>
+
+                          {/* Raw Prompt */}
+                          <div className="bg-white/5 border border-white/5 p-3.5 rounded-xl flex flex-col gap-1.5">
+                            <span className="text-[9px] text-gray-400 font-bold uppercase">{language === 'es' ? 'Prompt Enviado' : 'Input Prompt'}</span>
+                            <pre className="text-[11px] text-gray-300 font-mono whitespace-pre-wrap leading-relaxed">{run.prompt}</pre>
+                          </div>
+
+                          {/* Chronological Event Logs */}
+                          <div className="flex flex-col gap-2">
+                            <span className="text-[9px] text-gray-400 font-bold uppercase">{language === 'es' ? 'Traza de Eventos de Razonamiento' : 'Reasoning Events Trace'}</span>
+                            {runEvents.length === 0 ? (
+                              <p className="text-xs text-gray-500 italic px-2">{language === 'es' ? 'No hay eventos de traza para esta ejecución.' : 'No detailed events logged for this execution.'}</p>
+                            ) : (
+                              <div className="flex flex-col gap-1.5 pl-2 border-l border-white/10">
+                                {runEvents.map(event => {
+                                  let bgClass = 'bg-white/5 border-white/5';
+                                  let typeLabel = event.event_type.toUpperCase();
+                                  
+                                  if (event.event_type === 'thought') {
+                                    bgClass = 'bg-indigo-500/5 border-indigo-500/10 text-indigo-200';
+                                    typeLabel = 'THOUGHT (RAZONAMIENTO)';
+                                  } else if (event.event_type === 'tool_call') {
+                                    bgClass = 'bg-amber-500/5 border-amber-500/10 text-amber-200';
+                                    typeLabel = 'TOOL CALL (LLAMADA)';
+                                  } else if (event.event_type === 'tool_response') {
+                                    bgClass = 'bg-emerald-500/5 border-emerald-500/10 text-emerald-200';
+                                    typeLabel = 'TOOL OUTPUT (RESPUESTA)';
+                                  } else if (event.event_type === 'error') {
+                                    bgClass = 'bg-rose-500/5 border-rose-500/10 text-rose-300 font-semibold';
+                                    typeLabel = 'CRITICAL ERROR / ABORT';
+                                  }
+
+                                  return (
+                                    <div key={event.id} className={`p-2.5 rounded-lg border text-[11px] font-mono leading-relaxed ${bgClass}`}>
+                                      <div className="flex items-center justify-between text-[9px] opacity-75 font-bold mb-1">
+                                        <span>[{typeLabel}]</span>
+                                        <span>{new Date(event.created_at).toLocaleTimeString()}</span>
+                                      </div>
+                                      <div className="whitespace-pre-wrap">{event.message}</div>
+                                      {event.meta && Object.keys(event.meta).length > 0 && (
+                                        <details className="mt-1.5 opacity-80 cursor-pointer">
+                                          <summary className="text-[9px] font-sans font-bold hover:underline">
+                                            {language === 'es' ? 'Ver Parámetros/Payload' : 'View Payload Details'}
+                                          </summary>
+                                          <pre className="text-[10px] mt-1 p-2 bg-black/30 rounded border border-white/5 overflow-x-auto">
+                                            {JSON.stringify(event.meta, null, 2)}
+                                          </pre>
+                                        </details>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Final Response */}
+                          {run.response && (
+                            <div className="bg-white/5 border border-white/5 p-3.5 rounded-xl flex flex-col gap-1.5">
+                              <span className="text-[9px] text-gray-400 font-bold uppercase">{language === 'es' ? 'Respuesta Final' : 'Final Response'}</span>
+                              <pre className="text-[11px] text-gray-300 font-mono whitespace-pre-wrap leading-relaxed">{run.response}</pre>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  const [showDashboard, setShowDashboard] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState<'es' | 'en'>('es');
   const t = translations[language];
@@ -492,6 +741,22 @@ export default function App() {
     }
   };
 
+  const handleStopAgent = async () => {
+    try {
+      const response = await fetch('http://localhost:8080/chat/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (response.ok) {
+        console.log('Cancellation signal sent successfully.');
+      } else {
+        console.error('Failed to send cancellation signal.');
+      }
+    } catch (err) {
+      console.error('Error stopping agent:', err);
+    }
+  };
+
   const handleApprove = async (actionId: string, approved: boolean, feedback?: string) => {
     try {
       const response = await fetch('http://localhost:8080/approve', {
@@ -534,6 +799,16 @@ export default function App() {
             }`}
           >
             <span>🎓</span> {t.learningMode}: {learningMode ? 'ON' : 'OFF'}
+          </button>
+          <button
+            onClick={() => setShowDashboard(!showDashboard)}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold transition duration-300 border ${
+              showDashboard
+                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
+                : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'
+            }`}
+          >
+            <span>📊</span> {language === 'es' ? 'Telemetría' : 'Telemetry'}
           </button>
           <div className="flex items-center gap-2 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full text-xs font-semibold">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -596,7 +871,10 @@ export default function App() {
       </div>
 
       {/* Main Workspace */}
-      <main className="flex-1 flex overflow-hidden max-w-7xl w-full mx-auto p-6 gap-6">
+      {showDashboard ? (
+        <TelemetryDashboard language={language} onClose={() => setShowDashboard(false)} />
+      ) : (
+        <main className="flex-1 flex overflow-hidden max-w-7xl w-full mx-auto p-6 gap-6">
         {/* Chat Area */}
         <section className="flex-1 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl shadow-black/40">
           <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
@@ -953,6 +1231,15 @@ export default function App() {
             >
               {t.sendBtn}
             </button>
+            {isRunning && (
+              <button
+                type="button"
+                onClick={handleStopAgent}
+                className="bg-red-600/85 hover:bg-red-600 text-white font-semibold text-sm px-6 rounded-xl transition shadow-lg shadow-red-600/20 py-3 shrink-0"
+              >
+                {language === 'es' ? 'Detener' : 'Stop'}
+              </button>
+            )}
           </form>
         </section>
 
@@ -1051,6 +1338,7 @@ export default function App() {
           </div>
         </aside>
       </main>
+      )}
     </div>
   );
 }

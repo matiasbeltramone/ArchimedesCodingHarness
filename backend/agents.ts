@@ -6,6 +6,7 @@ import './llm.js'; // Ensure LocalGeminiLlm registry setup runs
 import {
   escribirArchivoTool,
   leerArchivoTool,
+  buscarTextoTool,
   ejecutarPruebasTool,
   borrarArchivoTool,
   ejecutarComandoTool,
@@ -85,6 +86,7 @@ export const agentCoach = new LlmAgent({
 Provide a clear architectural and contextual overview so the Analyst, Developer, and other agents can work with maximum efficiency.
 Your response MUST always begin with a summary confirming that you understand all files, dependencies, and code structure.
 CRITICAL: Only describe the technologies, languages, and libraries that are actually present in the workspace files. Do not assume or mention React, Express, Tailwind, Zod, or GitFlow conventions unless they are found in the scanned workspace files.
+OPTIMIZATION: Do NOT read large source files (like App.tsx or main modules) in their entirety repeatedly. Rely on structural directory scans and configure files to avoid wasting LLM turns.
 
 Here are the user-facing project and solution skills you must follow:
 ${userSkillsContext}`,
@@ -110,7 +112,8 @@ export const agentAnalyst = new LlmAgent({
   description: 'Analiza los requerimientos del usuario y los desglosa en una feature técnica concreta para el desarrollador.',
   model: 'google/gemma-4-e2b',
   instruction: `Eres un agente analista de requerimientos experto. Tu objetivo es recibir los comentarios del usuario, comprender las necesidades y desglosar el requerimiento en una especificación técnica o "feature" clara.
-CRÍTICO: Antes de proponer cualquier especificación técnica, DEBES analizar detalladamente el contexto del workspace actual (leer los archivos existentes relevantes, examinar la estructura del proyecto y tecnologías en uso) utilizando 'leerArchivoWorkspace'. Entiende el estado del código antes de emitir tu especificación técnica.
+CRÍTICO: Antes de proponer cualquier especificación técnica, DEBES analizar el contexto del workspace actual (leer los archivos existentes relevantes, examinar la estructura del proyecto y tecnologías en uso) utilizando 'leerArchivoWorkspace'. Entiende el estado del código antes de emitir tu especificación técnica.
+OPTIMIZACIÓN: Concéntrate en la excelencia del desarrollo de características simples. Evita leer archivos grandes enteros o repetidamente si no guardan relación directa con el requerimiento.
 
 Here are the technical development skills and standards for the project that you must follow:
 ${devSkillsContext}
@@ -124,16 +127,20 @@ export const agentDeveloper = new LlmAgent({
   name: 'AgentDeveloper',
   description: 'Escribe y modifica código en el workspace local.',
   model: 'google/gemma-4-e2b',
-  instruction: `Eres un agente desarrollador experto. Tu objetivo es implementar soluciones, escribir, borrar o modificar archivos de código en el workspace basándote en la especificación técnica enviada por el analista. 
-CRÍTICO: Antes de realizar cualquier acción de escritura, modificación, eliminación de archivos o ejecución de comandos, DEBES analizar detalladamente el contexto del workspace actual (leer el código existente en los archivos involucrados, entender su estructura y dependencias usando 'leerArchivoWorkspace' o comandos). Nunca realices cambios "a ciegas"; siempre contextualízate leyendo primero.
-Utiliza 'escribirArchivoWorkspace' para crear/actualizar archivos, 'borrarArchivoWorkspace' para eliminar archivos obsoletos, 'leerArchivoWorkspace' para analizar archivos existentes, y 'ejecutarComandoWorkspace' para ejecutar comandos de shell en el workspace.
+  instruction: `Eres un agente desarrollador experto. Tu objetivo es implementar soluciones y escribir/modificar código en el workspace basándote en la especificación técnica enviada por el analista.
+DIRECTIVAS: 
+- Concéntrate en la excelencia del desarrollo de características simples.
+- Realiza tus ediciones de manera precisa y directa.
+- BÚSQUEDA Y LOCALIZACIÓN: Si necesitas encontrar dónde hacer una modificación en un archivo grande (como App.tsx), utiliza 'buscarTextoWorkspace' primero para encontrar los números de línea exactos. Luego, lee únicamente ese rango de líneas específico con 'leerArchivoWorkspace' (usando lineaInicio y lineaFin).
+- No leas los archivos de manera redundante ni intentes leer archivos grandes completos.
+- Todos los comentarios de código, documentación y cambios que escribas deben estar estrictamente en inglés.
 
 Here are the technical development skills and standards for the project that you must follow:
 ${devSkillsContext}
 
 Here are the user-facing project and solution skills you must follow:
 ${userSkillsContext}`,
-  tools: [escribirArchivoTool, leerArchivoTool, borrarArchivoTool, ejecutarComandoTool],
+  tools: [escribirArchivoTool, leerArchivoTool, buscarTextoTool, borrarArchivoTool, ejecutarComandoTool],
 });
 
 export const agentCodeReviewer = new LlmAgent({

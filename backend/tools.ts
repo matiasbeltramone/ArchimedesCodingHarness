@@ -5,10 +5,21 @@ import * as path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { emitStatus, pendingResolvers, recordReadFile, recordWriteFile } from './events.js';
+import { setShouldAbortExecution } from './llm.js';
 
 const execAsync = promisify(exec);
 
 let activeWorkspacePath = process.cwd();
+
+const readCache = new Map<string, string>();
+const lastReadCount = new Map<string, number>();
+const fileReadCounts = new Map<string, number>();
+
+export function clearReadCache() {
+  readCache.clear();
+  lastReadCount.clear();
+  fileReadCounts.clear();
+}
 
 export function getActiveWorkspacePath() {
   return activeWorkspacePath;
@@ -44,6 +55,78 @@ function calculateDiff(oldContent: string, newContent: string): { added: number;
   return { added: n - lcs, deleted: m - lcs };
 }
 
+function generateUnifiedDiff(oldContent: string, newContent: string): string {
+  if (!oldContent) {
+    return newContent.split(/\r?\n/).map(line => `+ ${line}`).join('\n');
+  }
+
+  const oldLines = oldContent.split(/\r?\n/);
+  const newLines = newContent.split(/\r?\n/);
+  const m = oldLines.length;
+  const n = newLines.length;
+
+  if (m * n > 1000000) {
+    // Avoid heavy LCS calculation on huge files
+    return `+ [File size too large for diff calculation - ${n} lines to write]`;
+  }
+
+  const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (oldLines[i - 1] === newLines[j - 1]) {
+        dp[i][j] = dp[i - 1][j - 1] + 1;
+      } else {
+        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+  }
+
+  const diff: string[] = [];
+  let i = m, j = n;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
+      diff.unshift(`  ${oldLines[i - 1]}`);
+      i--;
+      j--;
+    } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+      diff.unshift(`+ ${newLines[j - 1]}`);
+      j--;
+    } else if (i > 0 && (j === 0 || dp[i][j - 1] < dp[i - 1][j])) {
+      diff.unshift(`- ${oldLines[i - 1]}`);
+      i--;
+    }
+  }
+
+  const finalDiffLines: string[] = [];
+  const contextWindow = 3;
+  const keep = Array(diff.length).fill(false);
+  for (let k = 0; k < diff.length; k++) {
+    if (diff[k].startsWith('+') || diff[k].startsWith('-')) {
+      for (let offset = -contextWindow; offset <= contextWindow; offset++) {
+        if (k + offset >= 0 && k + offset < diff.length) {
+          keep[k + offset] = true;
+        }
+      }
+    }
+  }
+
+  let skipped = false;
+  for (let k = 0; k < diff.length; k++) {
+    if (keep[k]) {
+      if (skipped) {
+        finalDiffLines.push('@@ ... @@');
+        skipped = false;
+      }
+      finalDiffLines.push(diff[k]);
+    } else {
+      skipped = true;
+    }
+  }
+
+  return finalDiffLines.join('\n');
+}
+
+
 export const escribirArchivoTool = new FunctionTool({
   name: 'escribirArchivoWorkspace',
   description: 'Writes contents or code to a file in the workspace.',
@@ -53,11 +136,24 @@ export const escribirArchivoTool = new FunctionTool({
   }),
   execute: async ({ nombreArchivo, contenido }) => {
     const actionId = `write_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
+    const rutaCompleta = path.isAbsolute(nombreArchivo)
+      ? nombreArchivo
+      : path.join(activeWorkspacePath, nombreArchivo);
+    
+    let oldContent = '';
+    if (fs.existsSync(rutaCompleta)) {
+      try {
+        oldContent = fs.readFileSync(rutaCompleta, 'utf-8');
+      } catch (e) {}
+    }
+
+    const diffToShow = generateUnifiedDiff(oldContent, contenido);
+
     emitStatus(
       'System',
       `Requesting approval to write file: ${nombreArchivo}`,
       'require_confirmation_file',
-      { actionId, nombreArchivo, contenido }
+      { actionId, nombreArchivo, contenido: diffToShow }
     );
 
     const approved = await new Promise<boolean>((resolve) => {
@@ -69,9 +165,6 @@ export const escribirArchivoTool = new FunctionTool({
       return `Error: The user rejected file writing for ${nombreArchivo}`;
     }
 
-    const rutaCompleta = path.isAbsolute(nombreArchivo)
-      ? nombreArchivo
-      : path.join(activeWorkspacePath, nombreArchivo);
     try {
       const dir = path.dirname(rutaCompleta);
       if (!fs.existsSync(dir)) {
@@ -86,6 +179,14 @@ export const escribirArchivoTool = new FunctionTool({
       
       fs.writeFileSync(rutaCompleta, contenido, 'utf-8');
       
+      // Invalidate read cache for this file
+      for (const key of readCache.keys()) {
+        if (key === nombreArchivo || key.startsWith(nombreArchivo + '_')) {
+          readCache.delete(key);
+          lastReadCount.delete(key);
+        }
+      }
+      
       // Record write details
       recordWriteFile(nombreArchivo, added, deleted);
       
@@ -99,11 +200,35 @@ export const escribirArchivoTool = new FunctionTool({
 
 export const leerArchivoTool = new FunctionTool({
   name: 'leerArchivoWorkspace',
-  description: 'Reads contents of an existing file in the workspace.',
+  description: 'Reads contents of an existing file in the workspace. You can optionally specify start and end lines to read only a portion of the file (highly recommended for large files).',
   parameters: z.object({
     nombreArchivo: z.string().describe('The name or relative path of the file to read.'),
+    lineaInicio: z.number().optional().describe('Optional 1-indexed start line number to read from.'),
+    lineaFin: z.number().optional().describe('Optional 1-indexed end line number to read to (inclusive).'),
   }),
-  execute: async ({ nombreArchivo }) => {
+  execute: async ({ nombreArchivo, lineaInicio, lineaFin }) => {
+    const cacheKey = `${nombreArchivo}_${lineaInicio || ''}_${lineaFin || ''}`;
+    
+    // Check if we are reading the exact same section repeatedly in a single agent run
+    const readCount = (lastReadCount.get(cacheKey) || 0) + 1;
+    lastReadCount.set(cacheKey, readCount);
+    
+    // Check total reads of this file path in this agent run
+    const fileReadCount = (fileReadCounts.get(nombreArchivo) || 0) + 1;
+    fileReadCounts.set(nombreArchivo, fileReadCount);
+    
+    if (readCount > 2 || fileReadCount > 2) {
+      setShouldAbortExecution(true);
+      const msg = `Bucle de lectura detectado para: ${nombreArchivo} (límite de 2 lecturas excedido). Interrumpiendo la ejecución.`;
+      emitStatus('System', msg, 'error');
+      return `Error: You have exceeded the read limit of 2 calls for ${nombreArchivo}. Execution has been aborted.`;
+    }
+
+    if (readCache.has(cacheKey)) {
+      emitStatus('System', `Read file (cached): ${nombreArchivo}`, 'info');
+      return readCache.get(cacheKey)!;
+    }
+
     const rutaCompleta = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
@@ -116,12 +241,72 @@ export const leerArchivoTool = new FunctionTool({
       // Record read/exploration
       recordReadFile(nombreArchivo);
       
-      emitStatus('System', `Read file: ${nombreArchivo}`, 'info');
-      return content;
+      let lines = content.split(/\r?\n/);
+      let outputContent = content;
+      let rangeMsg = '';
+      
+      if (lineaInicio !== undefined || lineaFin !== undefined) {
+        const start = Math.max(1, lineaInicio || 1);
+        const end = Math.min(lines.length, lineaFin || lines.length);
+        lines = lines.slice(start - 1, end);
+        outputContent = lines.join('\n');
+        rangeMsg = ` (lines ${start}-${end})`;
+      } else if (lines.length > 300) {
+        rangeMsg = ` (automatically truncated to first 250 lines out of ${lines.length}. Use lineaInicio and lineaFin parameters to read specific sections)`;
+        lines = lines.slice(0, 250);
+        outputContent = lines.join('\n') + `\n\n... [TRUNCATED - ${lines.length} lines total. Use start and end lines to read more]`;
+      }
+      
+      emitStatus('System', `Read file: ${nombreArchivo}${rangeMsg}`, 'info');
+      
+      // Save output content to cache
+      readCache.set(cacheKey, outputContent);
+      return outputContent;
     } catch (e: any) {
       return `Error reading file: ${e.message}`;
     }
   },
+});
+
+export const buscarTextoTool = new FunctionTool({
+  name: 'buscarTextoWorkspace',
+  description: 'Searches for a text query or keyword inside a file in the workspace, returning matching lines and their line numbers. Very useful to locate code blocks in large files before reading or editing.',
+  parameters: z.object({
+    nombreArchivo: z.string().describe('The name or relative path of the file to search in.'),
+    termino: z.string().describe('The search keyword or query to look for.'),
+  }),
+  execute: async ({ nombreArchivo, termino }) => {
+    const rutaCompleta = path.isAbsolute(nombreArchivo)
+      ? nombreArchivo
+      : path.join(activeWorkspacePath, nombreArchivo);
+    if (!fs.existsSync(rutaCompleta)) {
+      return `Error: File ${nombreArchivo} does not exist.`;
+    }
+    try {
+      const content = fs.readFileSync(rutaCompleta, 'utf-8');
+      const lines = content.split(/\r?\n/);
+      const matches: string[] = [];
+      
+      const termLower = termino.toLowerCase();
+      for (let idx = 0; idx < lines.length; idx++) {
+        if (lines[idx].toLowerCase().includes(termLower)) {
+          matches.push(`Line ${idx + 1}: ${lines[idx].trim()}`);
+        }
+      }
+      
+      emitStatus('System', `Searched in ${nombreArchivo} for "${termino}"`, 'info');
+      
+      if (matches.length === 0) {
+        return `No matches found for "${termino}" in ${nombreArchivo}.`;
+      }
+      if (matches.length > 50) {
+        return `Found ${matches.length} matches. Showing first 50:\n${matches.slice(0, 50).join('\n')}`;
+      }
+      return matches.join('\n');
+    } catch (e: any) {
+      return `Error searching file: ${e.message}`;
+    }
+  }
 });
 
 export const ejecutarPruebasTool = new FunctionTool({

@@ -12,7 +12,7 @@ import {
   recordThought, 
   finishTrackingRun 
 } from './events.js';
-import { setActiveWorkspacePath, getActiveWorkspacePath } from './tools.js';
+import { setActiveWorkspacePath, getActiveWorkspacePath, clearReadCache } from './tools.js';
 import {
   agentCoach,
   agentGitFlowManager,
@@ -23,7 +23,8 @@ import {
   agentReleaseManager,
   agentSocrates
 } from './agents.js';
-import { saveSession, loadSession, initDb } from './db.js';
+import { saveSession, loadSession, initDb, createAgentRun, updateAgentRun, logAgentEvent, getTelemetryData } from './db.js';
+import { activeAbortControllers, setShouldAbortExecution, getShouldAbortExecution } from './llm.js';
 
 // Initialize Database connection/table
 initDb().catch(err => console.error('Error initializing db on startup:', err));
@@ -106,11 +107,19 @@ function scanWorkspacePath(dirPath: string): string {
 }
 
 async function ejecutarAgente(agent: LlmAgent, prompt: string, image?: string): Promise<string> {
+  clearReadCache();
+  setShouldAbortExecution(false);
   const orchestrator = getOrchestratorName();
   const initMsg = language === 'es' 
     ? `Iniciando tarea de ${agent.name}...` 
     : `Starting task for ${agent.name}...`;
   emitStatus(orchestrator, initMsg, 'action');
+
+  const runId = await createAgentRun({
+    workspace_path: getActiveWorkspacePath(),
+    agent_name: agent.name,
+    prompt
+  });
 
   startTrackingRun(agent.name);
   const thoughtStart = Date.now();
@@ -139,23 +148,101 @@ async function ejecutarAgente(agent: LlmAgent, prompt: string, image?: string): 
   const userMessage = { role: 'user', parts };
 
   let finalResponse = '';
-  for await (const event of runner.runEphemeral({
-    userId: 'user_123',
-    newMessage: userMessage
-  })) {
-    if (!firstResponseReceived) {
-      firstResponseReceived = true;
-      recordThought(Date.now() - thoughtStart);
-    }
-    console.log(`[${agent.name} EVENT]:`, JSON.stringify(event));
-    if (event && (event as any).content && (event as any).content.parts) {
-      const textParts = (event as any).content.parts
-        .filter((p: any) => p.text && !p.thought)
-        .map((p: any) => p.text);
-      if (textParts.length > 0) {
-        finalResponse = textParts.join('').trim();
+  let turnCount = 0;
+  let maxTurns = 5;
+  if (agent.name === 'AgentCoach' || agent.name === 'AgentAnalyst') {
+    maxTurns = 4;
+  } else if (agent.name === 'AgentDeveloper') {
+    maxTurns = 10;
+  }
+
+  try {
+    for await (const event of runner.runEphemeral({
+      userId: 'user_123',
+      newMessage: userMessage
+    })) {
+      if (getShouldAbortExecution()) {
+        setShouldAbortExecution(false);
+        const abortWarning = language === 'es'
+          ? `[Cancelado] La ejecución del agente fue cancelada por el usuario.`
+          : `[Cancelled] Agent execution was cancelled by the user.`;
+        emitStatus(agent.name, abortWarning, 'error');
+        await logAgentEvent(runId, { event_type: 'error', message: abortWarning });
+        await updateAgentRun(runId, { response: finalResponse, status: 'aborted', turns_count: turnCount });
+        throw new Error(abortWarning);
+      }
+
+      if (!firstResponseReceived) {
+        firstResponseReceived = true;
+        recordThought(Date.now() - thoughtStart);
+      }
+      console.log(`[${agent.name} EVENT]:`, JSON.stringify(event));
+
+      turnCount++;
+      if (turnCount > maxTurns) {
+        const loopWarning = language === 'es'
+          ? `[Bucle Detectado] El agente ${agent.name} ha alcanzado el límite de ${maxTurns} turnos. Deteniendo la ejecución para evitar consumo infinito.`
+          : `[Loop Detected] Agent ${agent.name} reached the threshold of ${maxTurns} turns. Halting execution to prevent infinite loop.`;
+        emitStatus(agent.name, loopWarning, 'error');
+        await logAgentEvent(runId, { event_type: 'error', message: loopWarning });
+        await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });
+        throw new Error(loopWarning);
+      }
+
+      // 1. Process thoughts/reasoning and texts
+      if (event && (event as any).content && (event as any).content.parts) {
+        for (const part of (event as any).content.parts) {
+          if (part.thought && part.text) {
+            // Live reasoning
+            const reasoningStr = part.text.trim();
+            emitStatus(agent.name, `Reasoning: ${reasoningStr}`, 'info');
+            await logAgentEvent(runId, { event_type: 'thought', message: reasoningStr });
+          } else if (part.text && !part.thought) {
+            const chunk = part.text.trim();
+            if (chunk.length > 0) {
+              finalResponse = chunk;
+            }
+          }
+        }
+      }
+
+      // 2. Process tool calls
+      if (event && (event as any).actions && (event as any).actions.toolCalls) {
+        for (const call of (event as any).actions.toolCalls) {
+          if (call.functionCall) {
+            const callMsg = language === 'es'
+              ? `Llamando herramienta: ${call.functionCall.name} con parámetros: ${JSON.stringify(call.functionCall.args)}`
+              : `Calling tool: ${call.functionCall.name} with parameters: ${JSON.stringify(call.functionCall.args)}`;
+            emitStatus(agent.name, callMsg, 'action');
+            await logAgentEvent(runId, { 
+              event_type: 'tool_call', 
+              message: callMsg, 
+              meta: { name: call.functionCall.name, args: call.functionCall.args } 
+            });
+          }
+        }
+      }
+
+      // 3. Process tool responses
+      if (event && (event as any).actions && (event as any).actions.toolResponses) {
+        for (const resp of (event as any).actions.toolResponses) {
+          const respMsg = language === 'es'
+            ? `Respuesta de herramienta: ${JSON.stringify(resp.response || resp.output)}`
+            : `Tool response: ${JSON.stringify(resp.response || resp.output)}`;
+          emitStatus(agent.name, respMsg, 'info');
+          await logAgentEvent(runId, { 
+            event_type: 'tool_response', 
+            message: respMsg, 
+            meta: { response: resp.response || resp.output } 
+          });
+        }
       }
     }
+
+    await updateAgentRun(runId, { response: finalResponse, status: 'success', turns_count: turnCount });
+  } catch (err: any) {
+    await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });
+    throw err;
   }
 
   finishTrackingRun();
@@ -173,6 +260,15 @@ app.get('/events', (req, res) => {
 
 app.get('/state', (req, res) => {
   res.json({ currentPhase, workspaceContext, especificacionFeature, learningMode, language });
+});
+
+app.get('/telemetry', async (req, res) => {
+  try {
+    const data = await getTelemetryData();
+    res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/language', async (req, res) => {
@@ -291,6 +387,24 @@ app.post('/workspace/setup', (req, res) => {
   })();
 });
 
+app.post('/chat/stop', (req, res) => {
+  setShouldAbortExecution(true);
+  for (const controller of activeAbortControllers) {
+    try {
+      controller.abort();
+    } catch (e) {
+      console.error('Error aborting LLM request:', e);
+    }
+  }
+  activeAbortControllers.clear();
+
+  const msg = language === 'es'
+    ? 'Solicitud de cancelación recibida. Deteniendo la ejecución...'
+    : 'Cancellation request received. Stopping execution...';
+  emitStatus(getOrchestratorName(), msg, 'warning');
+  res.json({ success: true });
+});
+
 app.post('/chat', (req, res) => {
   const { prompt, workspacePath, image } = req.body;
   if (workspacePath) {
@@ -336,7 +450,8 @@ app.post('/chat', (req, res) => {
         const promptDev = `Context of Workspace: ${workspaceContext}\nFeature to build: ${especificacionFeature}\nUser development feedback: "${prompt}". Implement the solution accurately. Make sure code comments/documentation you write are strictly in English as per rules.`;
         await ejecutarAgente(agentDeveloper, promptDev, image);
 
-        // Step 2: Quality Review & Validation/Testing
+        // Step 2: Quality Review & Validation/Testing (DISABLED FOR NOW)
+        /*
         const reviewMsg = language === 'es'
           ? `El Code Reviewer y Validator están revisando la calidad y ejecutando pruebas...`
           : `The Code Reviewer and Validator are reviewing the quality and running test suites...`;
@@ -346,8 +461,10 @@ app.post('/chat', (req, res) => {
 
         const promptVal = `Execute tests and validate workspace functionality. Requirement: ${especificacionFeature}. Additional feedback: "${prompt}". Provide feedback in ${language === 'es' ? 'Spanish' : 'English'}.`;
         await ejecutarAgente(agentValidator, promptVal, image);
+        */
 
-        // Step 3: Versioning & Committing Changes
+        // Step 3: Versioning & Committing Changes (DISABLED FOR NOW)
+        /*
         const releaseMsg = language === 'es'
           ? `El ReleaseManager y GitFlowManager están finalizando la feature y versionado...`
           : `The ReleaseManager and GitFlowManager are finalizing the feature and versioning...`;
@@ -357,6 +474,7 @@ app.post('/chat', (req, res) => {
 
         const promptGit = `Prepare and make the commit and merge following GitFlow conventions for: ${especificacionFeature}. Explain in ${language === 'es' ? 'Spanish' : 'English'}.`;
         await ejecutarAgente(agentGitFlowManager, promptGit, image);
+        */
       }
 
       if (learningMode) {

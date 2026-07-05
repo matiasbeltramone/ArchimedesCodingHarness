@@ -9,6 +9,16 @@ process.env.GEMINI_API_KEY = 'lm-studio';
 // Override supportedModels of Gemini so the TS SDK accepts local LM Studio model names
 (Gemini as any).supportedModels = [/.*/];
 
+export const activeAbortControllers = new Set<AbortController>();
+
+export function getShouldAbortExecution(): boolean {
+  return (globalThis as any).shouldAbortExecution === true;
+}
+
+export function setShouldAbortExecution(val: boolean) {
+  (globalThis as any).shouldAbortExecution = val;
+}
+
 function cleanSchema(schema: any): any {
   if (!schema || typeof schema !== 'object') return schema;
   const clean: any = Array.isArray(schema) ? [] : {};
@@ -36,6 +46,9 @@ export class LocalGeminiLlm extends Gemini {
   }
 
   override async *generateContentAsync(llmRequest: any, stream?: boolean, abortSignal?: AbortSignal): AsyncGenerator<any, void, any> {
+    if (getShouldAbortExecution()) {
+      throw new Error('LLM execution aborted due to loop detection or manual cancellation.');
+    }
     const messages: any[] = [];
 
     // Add system instruction if available
@@ -155,14 +168,31 @@ export class LocalGeminiLlm extends Gemini {
       payload.tools = openAiTools;
     }
 
-    const response = await fetch('http://127.0.0.1:1234/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload),
-      signal: abortSignal
-    });
+    const controller = new AbortController();
+    activeAbortControllers.add(controller);
+
+    if (abortSignal) {
+      abortSignal.addEventListener('abort', () => controller.abort());
+    }
+
+    let response: Response;
+    try {
+      response = await fetch('http://127.0.0.1:1234/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+    } catch (e: any) {
+      if (e.name === 'AbortError') {
+        throw new Error('LLM call was aborted by the user.');
+      }
+      throw e;
+    } finally {
+      activeAbortControllers.delete(controller);
+    }
 
     if (!response.ok) {
       const errText = await response.text();
