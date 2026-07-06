@@ -1,4 +1,3 @@
-import { type FormEvent } from 'react';
 
 interface Props {
     workspacePath: string;

@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 interface Props {
     summary: any;
-    t: any;
     language: string;
 }
 
-export default function AgentRunSummaryCard({ summary, t, language }: Props) {
+export default function AgentRunSummaryCard({ summary, language }: Props) {
     const [isOpen, setIsOpen] = useState(true);
     const [openSubGroups, setOpenSubGroups] = useState<Record<string, boolean>>({});
 

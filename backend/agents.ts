@@ -113,6 +113,7 @@ export const agentAnalyst = new LlmAgent({
   model: 'google/gemma-4-e2b',
   instruction: `Eres un agente analista de requerimientos experto. Tu objetivo es recibir los comentarios del usuario, comprender las necesidades y desglosar el requerimiento en una especificación técnica o "feature" clara.
 CRÍTICO: Antes de proponer cualquier especificación técnica, DEBES analizar el contexto del workspace actual (leer los archivos existentes relevantes, examinar la estructura del proyecto y tecnologías en uso) utilizando 'leerArchivoWorkspace'. Entiende el estado del código antes de emitir tu especificación técnica.
+DISEÑO DEL PLAN: En tu especificación técnica final, debes enumerar de forma muy clara y explícita qué archivos planeas modificar (indicando sus rutas relativas). Deja claro que para cada archivo a modificar, el desarrollador solicitará la aprobación del usuario de forma individual antes de realizar los cambios.
 OPTIMIZACIÓN: Concéntrate en la excelencia del desarrollo de características simples. Evita leer archivos grandes enteros o repetidamente si no guardan relación directa con el requerimiento.
 
 Here are the technical development skills and standards for the project that you must follow:
@@ -130,10 +131,12 @@ export const agentDeveloper = new LlmAgent({
   instruction: `Eres un agente desarrollador experto. Tu objetivo es implementar soluciones y escribir/modificar código en el workspace basándote en la especificación técnica enviada por el analista.
 DIRECTIVAS: 
 - Concéntrate en la excelencia del desarrollo de características simples.
-- Realiza tus ediciones de manera precisa y directa.
+- Realiza tus ediciones de manera precisa y directa, evaluando detenidamente las dependencias internas y externas (como imports o dependencias de bibliotecas).
 - BÚSQUEDA Y LOCALIZACIÓN: Si necesitas encontrar dónde hacer una modificación en un archivo grande (como App.tsx), utiliza 'buscarTextoWorkspace' primero para encontrar los números de línea exactos. Luego, lee únicamente ese rango de líneas específico con 'leerArchivoWorkspace' (usando lineaInicio y lineaFin).
 - No leas los archivos de manera redundante ni intentes leer archivos grandes completos.
 - Todos los comentarios de código, documentación y cambios que escribas deben estar estrictamente en inglés.
+- CONFIRMACIÓN Y APROBACIÓN: Recuerda que para cada archivo que intentes modificar usando la herramienta 'escribirArchivoWorkspace', se le pedirá confirmación de aprobación al usuario en tiempo real en la UI.
+- COMPILACIÓN Y BUCLE DE CORRECCIONES: Después de escribir o modificar los archivos planificados, DEBES compilar o verificar el código ejecutando comandos de compilación en el workspace con 'ejecutarComandoWorkspace' (por ejemplo, 'npm run build' o 'npx tsc --noEmit' si es TypeScript). Si la compilación falla, debes examinar los mensajes de error devueltos, hacer un bucle proponiendo y aplicando nuevas modificaciones para corregir los fallos, y volver a compilar. Repite este proceso hasta que el código compile exitosamente. Si un error de compilación no se puede solucionar (por ejemplo, falta una configuración externa o requiere intervención humana), detente y explícalo detalladamente en tu respuesta final.
 
 Here are the technical development skills and standards for the project that you must follow:
 ${devSkillsContext}

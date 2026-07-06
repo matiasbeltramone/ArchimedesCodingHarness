@@ -1,4 +1,3 @@
-import React from 'react';
 import type { EventLog } from '../../types';
 import CollapsibleLog from '../ui/CollapsibleLog';
 import AgentRunSummaryCard from '../ui/AgentRunSummaryCard';
@@ -36,7 +35,7 @@ export default function ChatMessage({ log, translations: t, language }: Props) {
 
     // Tarjeta resumen del agente
     if (log.type === 'agent_run_summary') {
-        return <AgentRunSummaryCard summary={log.meta} t={t} language={language} />;
+        return <AgentRunSummaryCard summary={log.meta} language={language} />;
     }
 
     // Actividades en tiempo real

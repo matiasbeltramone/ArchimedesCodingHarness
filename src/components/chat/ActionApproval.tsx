@@ -8,6 +8,55 @@ interface Props {
     language: string;
 }
 
+function DiffViewer({ diffText }: { diffText: string }) {
+    if (!diffText) return null;
+    const lines = diffText.split('\n');
+    let addedCount = 0;
+    let deletedCount = 0;
+
+    lines.forEach(line => {
+        if (line.startsWith('+')) addedCount++;
+        else if (line.startsWith('-')) deletedCount++;
+    });
+
+    return (
+        <div className="flex flex-col gap-2 w-full mt-2">
+            <div className="flex items-center justify-between text-xs text-gray-400 bg-white/5 px-3 py-2 rounded-xl border border-white/10">
+                <span className="font-semibold text-gray-300">Modifications Summary:</span>
+                <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1 font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        +{addedCount} {addedCount === 1 ? 'line' : 'lines'}
+                    </span>
+                    <span className="flex items-center gap-1 font-medium text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-md border border-rose-500/20">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                        -{deletedCount} {deletedCount === 1 ? 'line' : 'lines'}
+                    </span>
+                </div>
+            </div>
+            <div className="bg-black/70 border border-white/10 rounded-xl overflow-hidden font-mono text-[11px] leading-relaxed max-h-72 overflow-y-auto shadow-inner text-left">
+                {lines.map((line, idx) => {
+                    let className = "text-gray-400 px-3 py-[2px] whitespace-pre-wrap font-sans";
+                    if (line.startsWith('+')) {
+                        className = "bg-emerald-500/10 text-emerald-300 border-l-2 border-emerald-500/80 px-3 py-[2px] whitespace-pre font-mono font-medium";
+                    } else if (line.startsWith('-')) {
+                        className = "bg-rose-500/10 text-rose-300 border-l-2 border-rose-500/80 px-3 py-[2px] whitespace-pre font-mono font-medium";
+                    } else if (line.startsWith('@@')) {
+                        className = "bg-indigo-950/40 text-indigo-300 border-y border-white/5 font-semibold px-3 py-1 my-1 block font-mono";
+                    } else if (line.startsWith(' ')) {
+                        className = "text-gray-400 px-3 py-[2px] whitespace-pre font-mono";
+                    }
+                    return (
+                        <div key={idx} className={className}>
+                            {line}
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
 export default function ActionApproval({ log, translations: t, language }: Props) {
     const [status, setStatus] = useState<'approved' | 'rejected' | null>(null);
     const [feedback, setFeedback] = useState('');
@@ -40,14 +89,17 @@ export default function ActionApproval({ log, translations: t, language }: Props
                 </div>
 
                 <div className="flex flex-col gap-2 text-left">
-                    <div className="text-xs text-gray-400">
-                        <span className="font-semibold text-gray-300">{t.fileLabel}</span> {log.meta?.nombreArchivo}
+                    <div className="text-xs text-gray-400 flex items-center justify-between">
+                        <div>
+                            <span className="font-semibold text-gray-300">{t.fileLabel}</span>{' '}
+                            <span className="font-mono text-amber-300 bg-amber-500/5 px-2 py-0.5 rounded border border-amber-500/10">
+                                {log.meta?.nombreArchivo}
+                            </span>
+                        </div>
                     </div>
                     <div className="text-xs text-gray-400 flex flex-col gap-1">
                         <span className="font-semibold text-gray-300">{t.contentLabel}</span>
-                        <pre className="bg-black/40 border border-white/5 rounded-lg p-3 font-mono text-[11px] text-gray-300 max-h-40 overflow-y-auto whitespace-pre-wrap leading-relaxed">
-                            {log.meta?.contenido}
-                        </pre>
+                        <DiffViewer diffText={log.meta?.contenido} />
                     </div>
                 </div>
 
