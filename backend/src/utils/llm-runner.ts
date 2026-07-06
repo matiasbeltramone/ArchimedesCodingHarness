@@ -101,15 +101,24 @@ export async function ejecutarAgente(
             }
             console.log(`[${agent.name} EVENT]:`, JSON.stringify(event));
 
-            turnCount++;
-            if (turnCount > maxTurns) {
-                const loopWarning = language === 'es'
-                    ? `[Bucle Detectado] El agente ${agent.name} ha alcanzado el límite de ${maxTurns} turnos. Deteniendo la ejecución para evitar consumo infinito.`
-                    : `[Loop Detected] Agent ${agent.name} reached the threshold of ${maxTurns} turns. Halting execution to prevent infinite loop.`;
-                emitStatus(agent.name, loopWarning, 'error');
-                await logAgentEvent(runId, { event_type: 'error', message: loopWarning });
-                await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });
-                throw new Error(loopWarning);
+            // Only increment the real turn counter of the model's interaction.
+            // Intermediate streaming chunks (event.partial === true) or tool response events (which do not have content or toolCalls) are not counted.
+            const isModelResponse = event && (
+                ((event as any).content && (event as any).partial !== true) ||
+                ((event as any).actions && (event as any).actions.toolCalls && (event as any).actions.toolCalls.length > 0)
+            );
+
+            if (isModelResponse) {
+                turnCount++;
+                if (turnCount > maxTurns) {
+                    const loopWarning = language === 'es'
+                        ? `[Bucle Detectado] El agente ${agent.name} ha alcanzado el límite de ${maxTurns} turnos. Deteniendo la ejecución para evitar consumo infinito.`
+                        : `[Loop Detected] Agent ${agent.name} reached the threshold of ${maxTurns} turns. Halting execution to prevent infinite loop.`;
+                    emitStatus(agent.name, loopWarning, 'error');
+                    await logAgentEvent(runId, { event_type: 'error', message: loopWarning });
+                    await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });
+                    throw new Error(loopWarning);
+                }
             }
 
             // 1. Process thoughts/reasoning and texts

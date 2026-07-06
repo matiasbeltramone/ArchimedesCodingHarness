@@ -100,6 +100,123 @@ app.get('/state', requireAuth, async (req: AuthRequest, res) => {
   res.json(session);
 });
 
+app.get('/sessions', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    console.log('[DEBUG /sessions] req.user:', req.user);
+    const sessionsRes = await pool.query(`
+      SELECT id, user_id, workspace_path, current_phase, learning_mode, updated_at
+      FROM dev_sessions
+      WHERE user_id = $1
+      ORDER BY updated_at DESC
+    `, [req.user!.userId]);
+    console.log('[DEBUG /sessions] Found sessions:', sessionsRes.rows);
+    res.json(sessionsRes.rows);
+  } catch (err: any) {
+    console.error('[DEBUG /sessions] Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/workspace/select', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { workspacePath } = req.body;
+    if (workspacePath) {
+      setActiveWorkspacePath(workspacePath);
+    }
+    const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
+    res.json(session);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+function cleanPrompt(prompt: string): string {
+  const match = prompt.match(/(?:The user asks\/comments|User requirements for the feature|User development feedback|Validation prompt|Release prompt|User input):\s*"([^]*?)"(?:\.|\n|$)/i);
+  if (match && match[1]) {
+    return match[1];
+  }
+  return prompt;
+}
+
+app.get('/sessions/:id/history', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const sessionId = req.params.id;
+    const sessionRes = await pool.query(`
+      SELECT workspace_path FROM dev_sessions WHERE id = $1 AND user_id = $2
+    `, [sessionId, req.user!.userId]);
+
+    if (sessionRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    const workspacePath = sessionRes.rows[0].workspace_path;
+
+    const runsRes = await pool.query(`
+      SELECT id, agent_name, prompt, response, status, turns_count, created_at
+      FROM agent_runs
+      WHERE user_id = $1 AND workspace_path = $2
+      ORDER BY created_at ASC
+    `, [req.user!.userId, workspacePath]);
+
+    const runs = runsRes.rows;
+    if (runs.length === 0) {
+      return res.json([]);
+    }
+
+    const runIds = runs.map(r => r.id);
+
+    const eventsRes = await pool.query(`
+      SELECT run_id, event_type, message, meta, created_at
+      FROM agent_events
+      WHERE run_id = ANY($1::int[])
+      ORDER BY created_at ASC
+    `, [runIds]);
+
+    const events = eventsRes.rows;
+    const historyLogs: any[] = [];
+
+    for (const run of runs) {
+      historyLogs.push({
+        agent: 'user',
+        message: cleanPrompt(run.prompt),
+        type: 'user',
+        created_at: run.created_at
+      });
+
+      const runEvents = events.filter(e => e.run_id === run.id);
+      for (const ev of runEvents) {
+        let type = 'info';
+        if (ev.event_type === 'thought') type = 'agent_activity_thought';
+        else if (ev.event_type === 'tool_call') type = 'action';
+        else if (ev.event_type === 'tool_response') type = 'info';
+        else if (ev.event_type === 'error') type = 'error';
+
+        historyLogs.push({
+          agent: ev.event_type === 'thought' ? 'AgentSocrates' : run.agent_name,
+          message: ev.message,
+          type: type,
+          meta: ev.meta,
+          created_at: ev.created_at
+        });
+      }
+
+      if (run.response) {
+        historyLogs.push({
+          agent: run.agent_name,
+          message: run.response,
+          type: 'response',
+          created_at: run.created_at
+        });
+      }
+    }
+
+    res.json(historyLogs);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
 app.post('/language', requireAuth, async (req: AuthRequest, res) => {
   const { lang } = req.body;
   const session = await SessionService.setLanguage(req.user!.userId, getActiveWorkspacePath(), lang);

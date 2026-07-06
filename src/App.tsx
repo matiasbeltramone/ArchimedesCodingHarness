@@ -2,12 +2,14 @@ import { useState, useEffect, type FormEvent } from 'react';
 import { translations } from './locales/translations';
 import { api } from './services/api';
 import { useAgentPolling } from './hooks/useAgentPolling';
+import type { Phase } from './types';
 
 // Componentes
 import AuthScreen from './components/auth/AuthScreen';
 import Header from './components/layout/Header';
 import PhaseProgressBar from './components/layout/PhaseProgressBar';
 import AgentSidebar from './components/layout/AgentSidebar';
+import ConversationSidebar from './components/layout/ConversationSidebar';
 import TelemetryDashboard from './components/dashboard/TelemetryDashboard';
 import ChatInputForm from './components/chat/ChatInputForm';
 import ChatMessage from './components/chat/ChatMessage';
@@ -49,10 +51,11 @@ export default function App() {
   const [workspacePath, setWorkspacePath] = useState('/Users/nicolas/Code/gemma_sdk_ag');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [learningMode, setLearningMode] = useState(false);
+  const [refreshSessionsTrigger, setRefreshSessionsTrigger] = useState(0);
 
   // Hook personalizado para el polling de eventos del backend
   const {
-    logs, addLog,
+    logs, setLogs, addLog,
     isRunning, setIsRunning,
     activeAgent,
     currentPhase, setCurrentPhase
@@ -70,17 +73,39 @@ export default function App() {
       if (data.currentPhase) setCurrentPhase(data.currentPhase);
       if (data.learningMode !== undefined) setLearningMode(data.learningMode);
       if (data.language) setLanguage(data.language);
+      if (data.workspace_path) setWorkspacePath(data.workspace_path);
     }).catch(console.error);
   }, [token, setCurrentPhase]);
+
+  // Refresh conversation list when run state changes
+  useEffect(() => {
+    if (!isRunning) {
+      setRefreshSessionsTrigger(prev => prev + 1);
+    }
+  }, [isRunning]);
 
   const handleSetupWorkspace = async () => {
     setIsRunning(true);
     addLog({ agent: 'System', message: `${t.connectingWorkspace} ${workspacePath}...`, type: 'info' });
     try {
       await api.setupWorkspace(workspacePath);
+      setRefreshSessionsTrigger(prev => prev + 1);
     } catch (err) {
       addLog({ agent: 'System', message: t.connectionError, type: 'error' });
       setIsRunning(false);
+    }
+  };
+
+  const handleSelectConversation = async (sessionId: number, path: string, phase: Phase, mode: boolean) => {
+    try {
+      await api.selectWorkspace(path);
+      setWorkspacePath(path);
+      setCurrentPhase(phase);
+      setLearningMode(mode);
+      const history = await api.fetchSessionHistory(sessionId);
+      setLogs(history);
+    } catch (err) {
+      console.error('Error selecting conversation:', err);
     }
   };
 
@@ -139,7 +164,15 @@ export default function App() {
       {showDashboard ? (
         <TelemetryDashboard language={language} onClose={() => setShowDashboard(false)} />
       ) : (
-        <main className="flex-1 flex overflow-hidden max-w-[1400px] w-full mx-auto p-6 gap-6 relative z-0">
+        <main className="flex-1 flex overflow-hidden max-w-[1600px] w-full mx-auto p-6 gap-6 relative z-0">
+          
+          <ConversationSidebar
+            language={language}
+            activeWorkspacePath={workspacePath}
+            onSelectConversation={handleSelectConversation}
+            refreshTrigger={refreshSessionsTrigger}
+            t={t}
+          />
 
           <section className="flex-1 bg-gray-900/40 border border-white/5 rounded-2xl flex flex-col overflow-hidden shadow-2xl shadow-black/40 relative">
             <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">

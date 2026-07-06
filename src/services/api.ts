@@ -40,6 +40,29 @@ export const api = {
         return res.json();
     },
 
+    async fetchUserSessions() {
+        const res = await fetch(`${BASE_URL}/sessions`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch user sessions');
+        return res.json();
+    },
+
+    async selectWorkspace(workspacePath: string) {
+        const res = await fetch(`${BASE_URL}/workspace/select`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ workspacePath })
+        });
+        if (!res.ok) throw new Error('Failed to select workspace');
+        return res.json();
+    },
+
+    async fetchSessionHistory(sessionId: number) {
+        const res = await fetch(`${BASE_URL}/sessions/${sessionId}/history`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch session history');
+        return res.json();
+    },
+
+
     async updateUserRole(userId: number, role: 'admin' | 'user') {
         const res = await fetch(`${BASE_URL}/admin/users/role`, {
             method: 'POST',
