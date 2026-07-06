@@ -7,6 +7,8 @@ interface Props {
     setLearningMode: (mode: boolean) => void;
     showDashboard: boolean;
     setShowDashboard: (show: boolean) => void;
+    isAdmin: boolean;
+    onSignOut: () => void;
     t: any;
 }
 
@@ -14,6 +16,8 @@ export default function Header({
     language, setLanguage,
     learningMode, setLearningMode,
     showDashboard, setShowDashboard,
+    isAdmin,
+    onSignOut,
     t
 }: Props) {
 
@@ -57,19 +61,28 @@ export default function Header({
                 >
                     <span>🎓</span> {t.learningMode}: {learningMode ? 'ON' : 'OFF'}
                 </button>
-                <button
-                    onClick={() => setShowDashboard(!showDashboard)}
-                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold transition duration-300 border ${showDashboard
-                            ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
-                            : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'
-                        }`}
-                >
-                    <span>📊</span> {language === 'es' ? 'Telemetría' : 'Telemetry'}
-                </button>
+                {isAdmin && (
+                    <button
+                        onClick={() => setShowDashboard(!showDashboard)}
+                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold transition duration-300 border ${showDashboard
+                                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
+                                : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'
+                            }`}
+                    >
+                        <span>📊</span> {language === 'es' ? 'Telemetría' : 'Telemetry'}
+                    </button>
+                )}
                 <div className="flex items-center gap-2 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full text-xs font-semibold">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                     {t.connected}
                 </div>
+                <button
+                    onClick={onSignOut}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition duration-300 border bg-rose-500/10 border-rose-500/20 text-rose-400 hover:bg-rose-500/20 hover:text-rose-300"
+                    title={language === 'es' ? 'Cerrar Sesión' : 'Sign Out'}
+                >
+                    <span>🚪</span> {language === 'es' ? 'Salir' : 'Sign Out'}
+                </button>
             </div>
         </header>
     );

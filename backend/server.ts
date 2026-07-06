@@ -1,12 +1,12 @@
 import express from 'express';
 import cors from 'cors';
-import { initDb } from './db.ts';
+import { initDb, getTelemetryData, pool } from './db.ts';
 import { SessionService } from './src/services/session.service.ts';
 import { PhaseHandlers, runLearningMode } from './src/orchestrator/phase.runner.ts';
 import { clearUpdatesQueue, emitStatus, pendingResolvers } from './events.ts';
 import { setActiveWorkspacePath, getActiveWorkspacePath } from './tools.ts';
 import { activeAbortControllers, setShouldAbortExecution } from './llm.ts';
-import { requireAuth, AuthRequest } from './src/middlewares/auth.middleware.ts';
+import { requireAuth, AuthRequest, requireAdmin } from './src/middlewares/auth.middleware.ts';
 import { AuthService } from './src/services/auth.service.ts';
 
 initDb().catch(err => console.error('Error initializing db:', err));
@@ -41,6 +41,44 @@ app.post('/auth/login', async (req, res) => {
 
 app.get('/events', requireAuth, (req, res) => {
   res.json(clearUpdatesQueue());
+});
+
+app.get('/telemetry', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const isAdmin = req.user?.role === 'admin';
+    const data = await getTelemetryData(req.user!.userId, isAdmin);
+    res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/admin/users', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const usersRes = await pool.query('SELECT id, email, role, created_at FROM users ORDER BY id ASC');
+    res.json(usersRes.rows);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/admin/users/role', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { userId, role } = req.body;
+    if (!userId || !role) {
+      return res.status(400).json({ error: 'Faltan parámetros' });
+    }
+    if (role !== 'admin' && role !== 'user') {
+      return res.status(400).json({ error: 'Rol inválido' });
+    }
+    if (Number(userId) === req.user!.userId) {
+      return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
+    }
+    await pool.query('UPDATE users SET role = $1 WHERE id = $2', [role, userId]);
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.get('/state', requireAuth, async (req: AuthRequest, res) => {

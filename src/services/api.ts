@@ -28,6 +28,25 @@ export const api = {
         return res.json();
     },
 
+    async fetchUsers() {
+        const res = await fetch(`${BASE_URL}/admin/users`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch users');
+        return res.json();
+    },
+
+    async updateUserRole(userId: number, role: 'admin' | 'user') {
+        const res = await fetch(`${BASE_URL}/admin/users/role`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ userId, role })
+        });
+        if (!res.ok) {
+            const data = await res.json();
+            throw new Error(data.error || 'Failed to update user role');
+        }
+        return res.json();
+    },
+
     async setupWorkspace(workspacePath: string) {
         const res = await fetch(`${BASE_URL}/workspace/setup`, {
             method: 'POST',

@@ -11,15 +11,16 @@ export class AuthService {
      */
     static async register(email: string, passwordRaw: string) {
         const hash = await bcrypt.hash(passwordRaw, 10);
+        const role = email.toLowerCase().includes('admin') ? 'admin' : 'user';
         try {
             const res = await pool.query(
-                'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email',
-                [email, hash]
+                'INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id, email, role',
+                [email, hash, role]
             );
 
             const user = res.rows[0];
             const token = sign(
-                { userId: user.id, email: user.email },
+                { userId: user.id, email: user.email, role: user.role },
                 JWT_SECRET,
                 { expiresIn: '7d' }
             );
@@ -52,13 +53,13 @@ export class AuthService {
         }
 
         const token = sign(
-            { userId: user.id, email: user.email },
+            { userId: user.id, email: user.email, role: user.role || 'user' },
             JWT_SECRET,
             { expiresIn: '7d' }
         );
 
         return {
-            user: { id: user.id, email: user.email },
+            user: { id: user.id, email: user.email, role: user.role || 'user' },
             token
         };
     }
@@ -68,7 +69,7 @@ export class AuthService {
      */
     static verifyToken(token: string) {
         try {
-            return verify(token, JWT_SECRET) as { userId: number; email: string };
+            return verify(token, JWT_SECRET) as { userId: number; email: string; role: string };
         } catch (error) {
             throw new Error('Token inválido o expirado');
         }

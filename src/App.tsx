@@ -16,6 +16,29 @@ import ActionApproval from './components/chat/ActionApproval';
 export default function App() {
   // Estado de Autenticación
   const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    if (token) {
+      try {
+        const base64Url = token.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join(''));
+        const decoded = JSON.parse(jsonPayload);
+        setIsAdmin(decoded.role === 'admin');
+      } catch (e) {
+        setIsAdmin(false);
+      }
+    } else {
+      setIsAdmin(false);
+    }
+  }, [token]);
+
+  const handleSignOut = () => {
+    localStorage.removeItem('token');
+    setToken(null);
+    window.location.reload();
+  };
 
   // Estado Global de la App
   const [language, setLanguage] = useState<'es' | 'en'>('es');
@@ -42,12 +65,13 @@ export default function App() {
 
   // Carga inicial de estado del usuario
   useEffect(() => {
+    if (!token) return;
     api.fetchState().then(data => {
       if (data.currentPhase) setCurrentPhase(data.currentPhase);
       if (data.learningMode !== undefined) setLearningMode(data.learningMode);
       if (data.language) setLanguage(data.language);
     }).catch(console.error);
-  }, [setCurrentPhase]);
+  }, [token, setCurrentPhase]);
 
   const handleSetupWorkspace = async () => {
     setIsRunning(true);
@@ -101,6 +125,8 @@ export default function App() {
         language={language} setLanguage={setLanguage}
         learningMode={learningMode} setLearningMode={setLearningMode}
         showDashboard={showDashboard} setShowDashboard={setShowDashboard}
+        isAdmin={isAdmin}
+        onSignOut={handleSignOut}
         t={t}
       />
 

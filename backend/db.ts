@@ -25,6 +25,16 @@ export async function initDb() {
       );
     `);
 
+    // Añadir columna de rol si no existe
+    await pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'user';
+    `);
+
+    // Asignar rol de admin a usuarios con 'admin' en su email
+    await pool.query(`
+      UPDATE users SET role = 'admin' WHERE email LIKE '%admin%';
+    `);
+
     // NOTA: Eliminamos la tabla anterior porque la llave primaria (workspace_path) ya no es válida.
     // Ahora necesitamos una llave primaria (id) y una llave única compuesta (user_id + workspace_path).
     await pool.query(`DROP TABLE IF EXISTS dev_sessions CASCADE;`);
@@ -75,6 +85,26 @@ export async function initDb() {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+
+    // 5. Seed default admin user if not exists, or reset its credentials to ensure validity
+    const adminEmail = 'admin@example.com';
+    const adminPasswordRaw = 'admin123';
+    const bcrypt = await import('bcryptjs');
+    const hash = await bcrypt.default.hash(adminPasswordRaw, 10);
+    const adminExists = await pool.query('SELECT * FROM users WHERE email = $1', [adminEmail]);
+    if (adminExists.rows.length === 0) {
+      await pool.query(
+        'INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3)',
+        [adminEmail, hash, 'admin']
+      );
+      console.log(`[PostgreSQL] Seeded default admin user: ${adminEmail} / ${adminPasswordRaw}`);
+    } else {
+      await pool.query(
+        'UPDATE users SET password_hash = $1, role = $2 WHERE email = $3',
+        [hash, 'admin', adminEmail]
+      );
+      console.log(`[PostgreSQL] Reset/Ensured default admin user credentials: ${adminEmail} / ${adminPasswordRaw}`);
+    }
 
     dbInitialized = true;
     console.log('[PostgreSQL] Database initialized and multi-tenant tables verified.');
@@ -194,17 +224,21 @@ export async function logAgentEvent(runId: number, event: { event_type: string; 
   }
 }
 
-export async function getTelemetryData(userId: number) {
+export async function getTelemetryData(userId: number, isAdmin: boolean = false) {
   await initDb();
   try {
-    // Filtramos las ejecuciones basándonos únicamente en el usuario activo
-    const runsRes = await pool.query(`
+    let query = `
       SELECT id, user_id, workspace_path, agent_name, prompt, response, status, turns_count, created_at
       FROM agent_runs
-      WHERE user_id = $1
-      ORDER BY created_at DESC
-      LIMIT 100;
-    `, [userId]);
+    `;
+    const params: any[] = [];
+    if (!isAdmin) {
+      query += ` WHERE user_id = $1`;
+      params.push(userId);
+    }
+    query += ` ORDER BY created_at DESC LIMIT 100;`;
+
+    const runsRes = await pool.query(query, params);
 
     if (runsRes.rows.length === 0) {
       return { runs: [], events: [] };

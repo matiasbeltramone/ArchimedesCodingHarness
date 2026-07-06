@@ -26,6 +26,7 @@ export default function AuthScreen({ onLoginSuccess }: Props) {
 
             localStorage.setItem('token', data.token);
             onLoginSuccess(data.token);
+            window.location.reload();
         } catch (err: any) {
             setError(err.message);
         }
