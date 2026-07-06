@@ -62,6 +62,20 @@ app.get('/admin/users', requireAuth, requireAdmin, async (req: AuthRequest, res)
   }
 });
 
+app.get('/admin/sessions', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const sessionsRes = await pool.query(`
+      SELECT ds.id, ds.user_id, u.email, ds.workspace_path, ds.current_phase, ds.learning_mode, ds.updated_at
+      FROM dev_sessions ds
+      JOIN users u ON ds.user_id = u.id
+      ORDER BY ds.updated_at DESC
+    `);
+    res.json(sessionsRes.rows);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/admin/users/role', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   try {
     const { userId, role } = req.body;

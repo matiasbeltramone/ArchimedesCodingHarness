@@ -4,12 +4,22 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
-import { emitStatus, pendingResolvers, recordReadFile, recordWriteFile } from './events.js';
+import { emitStatus, pendingResolvers, recordReadFile, recordWriteFile, recordSearch } from './events.js';
 import { setShouldAbortExecution } from './llm.js';
+import { SessionService } from './src/services/session.service.js';
 
 const execAsync = promisify(exec);
 
 let activeWorkspacePath = process.cwd();
+let activeUserId = 1;
+
+export function getActiveUserId() {
+  return activeUserId;
+}
+
+export function setActiveUserId(id: number) {
+  activeUserId = id;
+}
 
 const readCache = new Map<string, string>();
 const lastReadCount = new Map<string, number>();
@@ -232,14 +242,31 @@ export const leerArchivoTool = new FunctionTool({
     const rutaCompleta = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
-    if (!fs.existsSync(rutaCompleta)) {
-      return `Error: File ${nombreArchivo} does not exist in workspace path ${activeWorkspacePath}.`;
-    }
-    try {
-      const content = fs.readFileSync(rutaCompleta, 'utf-8');
 
-      // Record read/exploration
-      recordReadFile(nombreArchivo);
+    try {
+      let content = '';
+      const session = await SessionService.getOrCreateSession(activeUserId, activeWorkspacePath);
+      const cachedContent = session.file_cache?.[nombreArchivo];
+
+      if (cachedContent) {
+        content = cachedContent;
+        emitStatus('System', `Read file (from session cache): ${nombreArchivo}`, 'info');
+      } else {
+        if (!fs.existsSync(rutaCompleta)) {
+          return `Error: File ${nombreArchivo} does not exist in workspace path ${activeWorkspacePath}.`;
+        }
+        content = fs.readFileSync(rutaCompleta, 'utf-8');
+
+        // Store in session cache
+        if (!session.file_cache) {
+          session.file_cache = {};
+        }
+        session.file_cache[nombreArchivo] = content;
+        await SessionService.updateSession(activeUserId, activeWorkspacePath, { file_cache: session.file_cache });
+      }
+
+      // Record read/exploration with lines if provided
+      recordReadFile(nombreArchivo, lineaInicio, lineaFin);
 
       let lines = content.split(/\r?\n/);
       let outputContent = content;
@@ -259,7 +286,7 @@ export const leerArchivoTool = new FunctionTool({
 
       emitStatus('System', `Read file: ${nombreArchivo}${rangeMsg}`, 'info');
 
-      // Save output content to cache
+      // Save output content to memory cache
       readCache.set(cacheKey, outputContent);
       return outputContent;
     } catch (e: any) {
@@ -279,11 +306,31 @@ export const buscarTextoTool = new FunctionTool({
     const rutaCompleta = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
-    if (!fs.existsSync(rutaCompleta)) {
-      return `Error: File ${nombreArchivo} does not exist.`;
-    }
+
     try {
-      const content = fs.readFileSync(rutaCompleta, 'utf-8');
+      let content = '';
+      const session = await SessionService.getOrCreateSession(activeUserId, activeWorkspacePath);
+      const cachedContent = session.file_cache?.[nombreArchivo];
+
+      if (cachedContent) {
+        content = cachedContent;
+      } else {
+        if (!fs.existsSync(rutaCompleta)) {
+          return `Error: File ${nombreArchivo} does not exist.`;
+        }
+        content = fs.readFileSync(rutaCompleta, 'utf-8');
+
+        // Store in session cache
+        if (!session.file_cache) {
+          session.file_cache = {};
+        }
+        session.file_cache[nombreArchivo] = content;
+        await SessionService.updateSession(activeUserId, activeWorkspacePath, { file_cache: session.file_cache });
+      }
+
+      // Record search details
+      recordSearch(nombreArchivo, termino);
+
       const lines = content.split(/\r?\n/);
       const matches: string[] = [];
 

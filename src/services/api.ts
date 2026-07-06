@@ -34,6 +34,12 @@ export const api = {
         return res.json();
     },
 
+    async fetchSessions() {
+        const res = await fetch(`${BASE_URL}/admin/sessions`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch sessions');
+        return res.json();
+    },
+
     async updateUserRole(userId: number, role: 'admin' | 'user') {
         const res = await fetch(`${BASE_URL}/admin/users/role`, {
             method: 'POST',

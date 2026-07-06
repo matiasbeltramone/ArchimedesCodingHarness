@@ -50,6 +50,7 @@ export async function initDb() {
         workspace_context TEXT NOT NULL DEFAULT '',
         especificacion_feature TEXT NOT NULL DEFAULT '',
         language TEXT NOT NULL DEFAULT 'es',
+        file_cache JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(user_id, workspace_path)
       );
@@ -121,14 +122,15 @@ export interface DevSession {
   workspace_context: string;
   especificacion_feature: string;
   language: string;
+  file_cache?: Record<string, string>;
 }
 
 export async function saveSession(session: DevSession) {
   await initDb();
   try {
     await pool.query(`
-      INSERT INTO dev_sessions (user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, updated_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+      INSERT INTO dev_sessions (user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, file_cache, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
       ON CONFLICT (user_id, workspace_path) 
       DO UPDATE SET 
         current_phase = EXCLUDED.current_phase,
@@ -136,6 +138,7 @@ export async function saveSession(session: DevSession) {
         workspace_context = EXCLUDED.workspace_context,
         especificacion_feature = EXCLUDED.especificacion_feature,
         language = EXCLUDED.language,
+        file_cache = EXCLUDED.file_cache,
         updated_at = CURRENT_TIMESTAMP;
     `, [
       session.user_id,
@@ -144,7 +147,8 @@ export async function saveSession(session: DevSession) {
       session.learning_mode,
       session.workspace_context,
       session.especificacion_feature,
-      session.language
+      session.language,
+      JSON.stringify(session.file_cache || {})
     ]);
     console.log(`[PostgreSQL] Session saved/updated for user ${session.user_id} on workspace: ${session.workspace_path}`);
   } catch (err: any) {
@@ -156,7 +160,7 @@ export async function loadSession(userId: number, workspacePath: string): Promis
   await initDb();
   try {
     const res = await pool.query(`
-      SELECT user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language
+      SELECT user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, file_cache
       FROM dev_sessions
       WHERE user_id = $1 AND workspace_path = $2
     `, [userId, workspacePath]);
@@ -169,7 +173,8 @@ export async function loadSession(userId: number, workspacePath: string): Promis
         learning_mode: row.learning_mode,
         workspace_context: row.workspace_context,
         especificacion_feature: row.especificacion_feature,
-        language: row.language
+        language: row.language,
+        file_cache: typeof row.file_cache === 'string' ? JSON.parse(row.file_cache) : (row.file_cache || {})
       };
     }
   } catch (err: any) {

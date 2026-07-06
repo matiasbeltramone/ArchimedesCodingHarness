@@ -46,22 +46,43 @@ export function startTrackingRun(agentName: string) {
   };
 }
 
-export function recordReadFile(filename: string) {
+export function recordReadFile(filename: string, start?: number, end?: number) {
   if (!activeRunSummary) return;
-  // Check if we already logged this file as explored to keep it simple
   const baseName = filename.split('/').pop() || filename;
+  const rangeStr = (start !== undefined && end !== undefined) ? ` #L${start}-${end}` : '';
   const isDup = activeRunSummary.activities.some(
-    a => a.type === 'explore' && a.meta?.filename === filename
+    a => a.type === 'explore' && a.meta?.filename === filename && a.meta?.start === start && a.meta?.end === end
   );
   if (!isDup) {
     activeRunSummary.activities.push({
       type: 'explore',
-      label: `Explored file: ${baseName}`,
-      meta: { filename }
+      label: `Analyzed ⚛️ ${baseName}${rangeStr}`,
+      meta: { filename, start, end }
     });
     // Emit dynamic activity log
-    emitStatus(activeRunSummary.agentName, `Explored ${baseName}`, 'agent_activity_explore', { filename });
+    emitStatus(activeRunSummary.agentName, `Analyzed ⚛️ ${baseName}${rangeStr}`, 'agent_activity_explore', { filename, start, end });
   }
+}
+
+export function recordSearch(filename: string, query: string) {
+  if (!activeRunSummary) return;
+  const baseName = filename.split('/').pop() || filename;
+  activeRunSummary.activities.push({
+    type: 'explore',
+    label: `Searched ${query}`,
+    meta: { filename, query, isSearch: true }
+  });
+  emitStatus(activeRunSummary.agentName, `Searched ${query}`, 'agent_activity_explore', { filename, query, isSearch: true });
+}
+
+export function recordReasoning(reasoning: string) {
+  if (!activeRunSummary) return;
+  activeRunSummary.activities.push({
+    type: 'thought',
+    label: `Thought: ${reasoning}`,
+    meta: { reasoning }
+  });
+  emitStatus(activeRunSummary.agentName, `Thought: ${reasoning}`, 'agent_activity_thought', { reasoning });
 }
 
 export function recordWriteFile(filename: string, added: number, deleted: number) {

@@ -11,10 +11,12 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     const [data, setData] = useState<{ runs: RunData[]; events: EventData[] }>({ runs: [], events: [] });
     const [loading, setLoading] = useState(true);
     const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
-    const [activeTab, setActiveTab] = useState<'telemetry' | 'users'>('telemetry');
+    const [activeTab, setActiveTab] = useState<'telemetry' | 'users' | 'sessions'>('telemetry');
     const [users, setUsers] = useState<{ id: number; email: string; role: 'admin' | 'user'; created_at: string }[]>([]);
     const [usersLoading, setUsersLoading] = useState(false);
     const [userError, setUserError] = useState('');
+    const [sessions, setSessions] = useState<{ id: number; user_id: number; email: string; workspace_path: string; current_phase: string; learning_mode: boolean; updated_at: string }[]>([]);
+    const [sessionsLoading, setSessionsLoading] = useState(false);
 
     const fetchTelemetry = async () => {
         setLoading(true);
@@ -41,6 +43,18 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         }
     };
 
+    const fetchSessions = async () => {
+        setSessionsLoading(true);
+        try {
+            const data = await api.fetchSessions();
+            setSessions(data);
+        } catch (err) {
+            console.error('Error fetching sessions:', err);
+        } finally {
+            setSessionsLoading(false);
+        }
+    };
+
     const handleToggleRole = async (userId: number, currentRole: 'admin' | 'user') => {
         const newRole = currentRole === 'admin' ? 'user' : 'admin';
         try {
@@ -54,6 +68,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     useEffect(() => {
         fetchTelemetry();
         fetchUsers();
+        fetchSessions();
     }, []);
 
     // Calcular estadísticas
@@ -83,7 +98,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                 </div>
                 <div className="flex items-center gap-3">
                     <button
-                        onClick={activeTab === 'telemetry' ? fetchTelemetry : fetchUsers}
+                        onClick={activeTab === 'telemetry' ? fetchTelemetry : (activeTab === 'users' ? fetchUsers : fetchSessions)}
                         className="px-4 py-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5"
                     >
                         <span>🔄</span> {language === 'es' ? 'Actualizar' : 'Refresh'}
@@ -118,6 +133,16 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                     }`}
                 >
                     <span>👥</span> {language === 'es' ? 'Gestión de Usuarios' : 'User Management'}
+                </button>
+                <button
+                    onClick={() => setActiveTab('sessions')}
+                    className={`pb-3 text-sm font-bold transition flex items-center gap-2 ${
+                        activeTab === 'sessions'
+                            ? 'text-indigo-400 border-b-2 border-indigo-500'
+                            : 'text-gray-400 hover:text-gray-200'
+                    }`}
+                >
+                    <span>💻</span> {language === 'es' ? 'Instancias Activas' : 'Active Instances'}
                 </button>
             </div>
 
@@ -282,7 +307,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                         </div>
                     </div>
                 </>
-            ) : (
+            ) : activeTab === 'users' ? (
                 /* User Management Tab */
                 <div className="flex-1 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl shadow-black/40">
                     <div className="p-4 border-b border-white/5 text-xs font-bold text-gray-300 bg-gray-950/20 flex justify-between items-center">
@@ -334,6 +359,64 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                                                         {language === 'es' ? 'Cambiar Rol' : 'Toggle Role'}
                                                     </button>
                                                 </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            ) : (
+                /* Active Sessions Tab */
+                <div className="flex-1 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl shadow-black/40">
+                    <div className="p-4 border-b border-white/5 text-xs font-bold text-gray-300 bg-gray-950/20 flex justify-between items-center">
+                        <span>{language === 'es' ? 'Instancias y Ciclos Activos de Desarrollo' : 'Active Development Cycles & Instances'}</span>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-4">
+                        {sessionsLoading ? (
+                            <div className="flex items-center justify-center h-48 text-xs text-gray-400">
+                                <span className="animate-spin mr-2">🔄</span> Loading instances...
+                            </div>
+                        ) : sessions.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center h-48 text-xs text-gray-500 gap-2">
+                                <span>📭</span> {language === 'es' ? 'No hay ciclos o instancias de desarrollo activas.' : 'No active development cycles or instances found.'}
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs border-collapse">
+                                    <thead>
+                                        <tr className="border-b border-white/10 text-gray-400">
+                                            <th className="py-3 px-4">{language === 'es' ? 'Usuario' : 'User'}</th>
+                                            <th className="py-3 px-4">{language === 'es' ? 'Directorio Workspace' : 'Workspace Directory'}</th>
+                                            <th className="py-3 px-4">{language === 'es' ? 'Fase Actual' : 'Current Phase'}</th>
+                                            <th className="py-3 px-4">{language === 'es' ? 'Modo Aprendizaje' : 'Learning Mode'}</th>
+                                            <th className="py-3 px-4">{language === 'es' ? 'Última Actividad' : 'Last Activity'}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-white/5">
+                                        {sessions.map(sessionItem => (
+                                            <tr key={sessionItem.id} className="hover:bg-white/[0.02] transition">
+                                                <td className="py-3 px-4 text-gray-200 font-medium">{sessionItem.email}</td>
+                                                <td className="py-3 px-4 text-gray-400 font-mono truncate max-w-xs" title={sessionItem.workspace_path}>
+                                                    {sessionItem.workspace_path}
+                                                </td>
+                                                <td className="py-3 px-4">
+                                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                                                        {sessionItem.current_phase}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-4">
+                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                                        sessionItem.learning_mode
+                                                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                                            : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
+                                                    }`}>
+                                                        {sessionItem.learning_mode ? (language === 'es' ? 'ACTIVO' : 'ACTIVE') : (language === 'es' ? 'INACTIVO' : 'INACTIVE')}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-4 text-gray-500">{new Date(sessionItem.updated_at).toLocaleString()}</td>
                                             </tr>
                                         ))}
                                     </tbody>

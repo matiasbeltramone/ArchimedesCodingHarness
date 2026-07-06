@@ -3,11 +3,12 @@ import {
     emitStatus,
     startTrackingRun,
     recordThought,
-    finishTrackingRun
+    finishTrackingRun,
+    recordReasoning
 } from '../../events.js';
 import { createAgentRun, updateAgentRun, logAgentEvent } from '../../db.js';
 import { getShouldAbortExecution, setShouldAbortExecution } from '../../llm.js';
-import { clearReadCache } from '../../tools.js';
+import { clearReadCache, setActiveUserId, setActiveWorkspacePath } from '../../tools.js';
 
 function getOrchestratorName(lang: string): string {
     return lang === 'es' ? 'Orquestador' : 'Orchestrator';
@@ -18,10 +19,13 @@ export async function ejecutarAgente(
     prompt: string,
     workspacePath: string,
     language: string,
+    userId: number,
     image?: string
 ): Promise<string> {
     clearReadCache();
     setShouldAbortExecution(false);
+    setActiveUserId(userId);
+    setActiveWorkspacePath(workspacePath);
 
     const orchestrator = getOrchestratorName(language);
     const initMsg = language === 'es'
@@ -32,6 +36,7 @@ export async function ejecutarAgente(
 
     // Ahora usamos workspacePath inyectado, no el global
     const runId = await createAgentRun({
+        user_id: userId,
         workspace_path: workspacePath,
         agent_name: agent.name,
         prompt
@@ -113,7 +118,7 @@ export async function ejecutarAgente(
                     if (part.thought && part.text) {
                         // Live reasoning
                         const reasoningStr = part.text.trim();
-                        emitStatus(agent.name, `Reasoning: ${reasoningStr}`, 'info');
+                        recordReasoning(reasoningStr);
                         await logAgentEvent(runId, { event_type: 'thought', message: reasoningStr });
                     } else if (part.text && !part.thought) {
                         const chunk = part.text.trim();
