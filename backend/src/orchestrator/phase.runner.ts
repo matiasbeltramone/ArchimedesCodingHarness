@@ -39,7 +39,7 @@ export const PhaseHandlers: Record<string, PhaseHandler> = {
 
         // El Developer no cambia el contexto de texto en la BD, pero avanza la fase
         return {
-            current_phase: 'VALIDATOR'
+            current_phase: 'COACH'
         };
     },
 
