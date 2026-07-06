@@ -55,7 +55,8 @@ export async function ejecutarAgente(
     workspacePath: string,
     language: string,
     userId: number,
-    image?: string
+    image?: string,
+    sessionId?: number
 ): Promise<string> {
     clearReadCache();
     setShouldAbortExecution(false);
@@ -74,7 +75,8 @@ export async function ejecutarAgente(
         user_id: userId,
         workspace_path: workspacePath,
         agent_name: agent.name,
-        prompt
+        prompt,
+        session_id: sessionId
     });
 
     startTrackingRun(agent.name);

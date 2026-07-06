@@ -51,18 +51,16 @@ export async function initDb() {
         especificacion_feature TEXT NOT NULL DEFAULT '',
         language TEXT NOT NULL DEFAULT 'es',
         file_cache JSONB NOT NULL DEFAULT '{}'::jsonb,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE(user_id, workspace_path)
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
 
-    // 3. Crear tabla de ejecuciones de agentes (ahora vinculada al usuario)
-    // Si la tabla ya existe sin user_id, puede requerir un DROP manual en tu pgAdmin/DBeaver.
-    // Para simplificar, la recrearemos si tu entorno es puramente de desarrollo.
+    // 3. Crear tabla de ejecuciones de agentes (ahora vinculada al usuario y sesión)
     await pool.query(`DROP TABLE IF EXISTS agent_runs CASCADE;`);
     await pool.query(`
       CREATE TABLE agent_runs (
         id SERIAL PRIMARY KEY,
+        session_id INTEGER REFERENCES dev_sessions(id) ON DELETE CASCADE,
         user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
         workspace_path TEXT NOT NULL,
         agent_name TEXT NOT NULL,
@@ -115,6 +113,7 @@ export async function initDb() {
 }
 
 export interface DevSession {
+  id?: number;
   user_id: number;
   workspace_path: string;
   current_phase: string;
@@ -125,48 +124,72 @@ export interface DevSession {
   file_cache?: Record<string, string>;
 }
 
-export async function saveSession(session: DevSession) {
+export async function saveSession(session: DevSession): Promise<number> {
   await initDb();
   try {
-    await pool.query(`
-      INSERT INTO dev_sessions (user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, file_cache, updated_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
-      ON CONFLICT (user_id, workspace_path) 
-      DO UPDATE SET 
-        current_phase = EXCLUDED.current_phase,
-        learning_mode = EXCLUDED.learning_mode,
-        workspace_context = EXCLUDED.workspace_context,
-        especificacion_feature = EXCLUDED.especificacion_feature,
-        language = EXCLUDED.language,
-        file_cache = EXCLUDED.file_cache,
-        updated_at = CURRENT_TIMESTAMP;
-    `, [
-      session.user_id,
-      session.workspace_path,
-      session.current_phase,
-      session.learning_mode,
-      session.workspace_context,
-      session.especificacion_feature,
-      session.language,
-      JSON.stringify(session.file_cache || {})
-    ]);
-    console.log(`[PostgreSQL] Session saved/updated for user ${session.user_id} on workspace: ${session.workspace_path}`);
+    if (session.id) {
+      await pool.query(`
+        UPDATE dev_sessions SET
+          current_phase = $1,
+          learning_mode = $2,
+          workspace_context = $3,
+          especificacion_feature = $4,
+          language = $5,
+          file_cache = $6,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $7 AND user_id = $8;
+      `, [
+        session.current_phase,
+        session.learning_mode,
+        session.workspace_context,
+        session.especificacion_feature,
+        session.language,
+        JSON.stringify(session.file_cache || {}),
+        session.id,
+        session.user_id
+      ]);
+      return session.id;
+    } else {
+      const res = await pool.query(`
+        INSERT INTO dev_sessions (user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, file_cache, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+        RETURNING id;
+      `, [
+        session.user_id,
+        session.workspace_path,
+        session.current_phase,
+        session.learning_mode,
+        session.workspace_context,
+        session.especificacion_feature,
+        session.language,
+        JSON.stringify(session.file_cache || {})
+      ]);
+      const newId = res.rows[0].id;
+      session.id = newId;
+      return newId;
+    }
   } catch (err: any) {
     console.error('[PostgreSQL] Error saving session to database: ', err.message);
+    return -1;
   }
 }
 
 export async function loadSession(userId: number, workspacePath: string): Promise<DevSession | null> {
+  return loadLatestSession(userId, workspacePath);
+}
+
+export async function loadSessionById(id: number, userId: number): Promise<DevSession | null> {
   await initDb();
   try {
     const res = await pool.query(`
-      SELECT user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, file_cache
+      SELECT id, user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, file_cache
       FROM dev_sessions
-      WHERE user_id = $1 AND workspace_path = $2
-    `, [userId, workspacePath]);
+      WHERE id = $1 AND user_id = $2
+    `, [id, userId]);
     if (res.rows.length > 0) {
       const row = res.rows[0];
       return {
+        id: row.id,
         user_id: row.user_id,
         workspace_path: row.workspace_path,
         current_phase: row.current_phase,
@@ -178,7 +201,42 @@ export async function loadSession(userId: number, workspacePath: string): Promis
       };
     }
   } catch (err: any) {
-    console.error('[PostgreSQL] Error loading session from database: ', err.message);
+    console.error('[PostgreSQL] Error loading session by ID: ', err.message);
+  }
+  return null;
+}
+
+export async function loadLatestSession(userId: number, workspacePath?: string): Promise<DevSession | null> {
+  await initDb();
+  try {
+    let query = `
+      SELECT id, user_id, workspace_path, current_phase, learning_mode, workspace_context, especificacion_feature, language, file_cache
+      FROM dev_sessions
+      WHERE user_id = $1
+    `;
+    const params: any[] = [userId];
+    if (workspacePath) {
+      query += ` AND workspace_path = $2`;
+      params.push(workspacePath);
+    }
+    query += ` ORDER BY updated_at DESC LIMIT 1`;
+    const res = await pool.query(query, params);
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      return {
+        id: row.id,
+        user_id: row.user_id,
+        workspace_path: row.workspace_path,
+        current_phase: row.current_phase,
+        learning_mode: row.learning_mode,
+        workspace_context: row.workspace_context,
+        especificacion_feature: row.especificacion_feature,
+        language: row.language,
+        file_cache: typeof row.file_cache === 'string' ? JSON.parse(row.file_cache) : (row.file_cache || {})
+      };
+    }
+  } catch (err: any) {
+    console.error('[PostgreSQL] Error loading latest session: ', err.message);
   }
   return null;
 }
@@ -187,14 +245,14 @@ export async function loadSession(userId: number, workspacePath: string): Promis
 // TELEMETRY HELPERS (Ahora con User ID)
 // ==========================================
 
-export async function createAgentRun(run: { user_id: number; workspace_path: string; agent_name: string; prompt: string }): Promise<number> {
+export async function createAgentRun(run: { user_id: number; workspace_path: string; agent_name: string; prompt: string; session_id?: number }): Promise<number> {
   await initDb();
   try {
     const res = await pool.query(`
-      INSERT INTO agent_runs (user_id, workspace_path, agent_name, prompt, status)
-      VALUES ($1, $2, $3, $4, 'processing')
+      INSERT INTO agent_runs (user_id, workspace_path, agent_name, prompt, status, session_id)
+      VALUES ($1, $2, $3, $4, 'processing', $5)
       RETURNING id;
-    `, [run.user_id, run.workspace_path, run.agent_name, run.prompt]);
+    `, [run.user_id, run.workspace_path, run.agent_name, run.prompt, run.session_id || null]);
     return res.rows[0].id;
   } catch (err: any) {
     console.error('[PostgreSQL] Error creating agent run entry:', err.message);

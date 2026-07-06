@@ -114,6 +114,7 @@ export const agentAnalyst = new LlmAgent({
   instruction: `Eres un agente analista de requerimientos experto. Tu objetivo es recibir los comentarios del usuario, comprender las necesidades y desglosar el requerimiento en una especificación técnica o "feature" clara.
 CRÍTICO: Antes de proponer cualquier especificación técnica, DEBES analizar el contexto del workspace actual (leer los archivos existentes relevantes, examinar la estructura del proyecto y tecnologías en uso) utilizando 'leerArchivoWorkspace'. Entiende el estado del código antes de emitir tu especificación técnica.
 DISEÑO DEL PLAN: En tu especificación técnica final, debes enumerar de forma muy clara y explícita qué archivos planeas modificar (indicando sus rutas relativas). Deja claro que para cada archivo a modificar, el desarrollador solicitará la aprobación del usuario de forma individual antes de realizar los cambios.
+CONSERVACIÓN DE LÓGICA Y OPCIONES: Tu especificación técnica DEBE ser extremadamente precisa y estar diseñada para conservar y no eliminar, modificar o romper ninguna opción, característica, interfaz o lógica de negocio ya existente en el archivo. Las modificaciones sugeridas deben ser aditivas o modificaciones de precisión quirúrgica, preservando todas las opciones y el comportamiento actual.
 OPTIMIZACIÓN: Concéntrate en la excelencia del desarrollo de características simples. Evita leer archivos grandes enteros o repetidamente si no guardan relación directa con el requerimiento.
 
 Here are the technical development skills and standards for the project that you must follow:
@@ -131,6 +132,7 @@ export const agentDeveloper = new LlmAgent({
   instruction: `Eres un agente desarrollador experto. Tu objetivo es implementar soluciones y escribir/modificar código en el workspace basándote en la especificación técnica enviada por el analista.
 DIRECTIVAS: 
 - Concéntrate en la excelencia del desarrollo de características simples.
+- PRESERVACIÓN ABSOLUTA DE LA LÓGICA EXISTENTE Y OPCIONES: Está estrictamente prohibido eliminar lógica existente, opciones de configuración, interfaces o características previas de los archivos a modificar. Las modificaciones de código deben ser analizadas cuidadosamente y de manera sumamente precisa línea por línea para asegurar la continuidad funcional. Verifica exhaustivamente cada cambio sugerido.
 - Realiza tus ediciones de manera precisa y directa, evaluando detenidamente las dependencias internas y externas (como imports o dependencias de bibliotecas).
 - BÚSQUEDA Y LOCALIZACIÓN: Si necesitas encontrar dónde hacer una modificación en un archivo grande (como App.tsx), utiliza 'buscarTextoWorkspace' primero para encontrar los números de línea exactos. Luego, lee únicamente ese rango de líneas específico con 'leerArchivoWorkspace' (usando lineaInicio y lineaFin).
 - No leas los archivos de manera redundante ni intentes leer archivos grandes completos.

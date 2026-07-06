@@ -52,6 +52,10 @@ export default function App() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [learningMode, setLearningMode] = useState(false);
   const [refreshSessionsTrigger, setRefreshSessionsTrigger] = useState(0);
+  const [currentSessionId, setCurrentSessionId] = useState<number | null>(() => {
+    const saved = localStorage.getItem('currentSessionId');
+    return saved ? Number(saved) : null;
+  });
 
   // Hook personalizado para el polling de eventos del backend
   const {
@@ -69,11 +73,19 @@ export default function App() {
   // Carga inicial de estado del usuario
   useEffect(() => {
     if (!token) return;
-    api.fetchState().then(data => {
+    api.fetchState(currentSessionId || undefined).then(data => {
+      if (data.id) {
+        setCurrentSessionId(data.id);
+        localStorage.setItem('currentSessionId', String(data.id));
+      }
       if (data.currentPhase) setCurrentPhase(data.currentPhase);
       if (data.learningMode !== undefined) setLearningMode(data.learningMode);
       if (data.language) setLanguage(data.language);
       if (data.workspace_path) setWorkspacePath(data.workspace_path);
+
+      if (data.id) {
+        api.fetchSessionHistory(data.id).then(setLogs).catch(console.error);
+      }
     }).catch(console.error);
   }, [token, setCurrentPhase]);
 
@@ -84,11 +96,28 @@ export default function App() {
     }
   }, [isRunning]);
 
+  const handleNewConversation = async () => {
+    try {
+      const newSession = await api.createNewSession(workspacePath);
+      if (newSession && newSession.id) {
+        setCurrentSessionId(newSession.id);
+        localStorage.setItem('currentSessionId', String(newSession.id));
+        setWorkspacePath(newSession.workspace_path);
+        setCurrentPhase(newSession.current_phase as Phase);
+        setLearningMode(newSession.learning_mode);
+        setLogs([]);
+        setRefreshSessionsTrigger(prev => prev + 1);
+      }
+    } catch (err) {
+      console.error('Error starting new conversation:', err);
+    }
+  };
+
   const handleSetupWorkspace = async () => {
     setIsRunning(true);
     addLog({ agent: 'System', message: `${t.connectingWorkspace} ${workspacePath}...`, type: 'info' });
     try {
-      await api.setupWorkspace(workspacePath);
+      await api.setupWorkspace(workspacePath, currentSessionId || undefined);
       setRefreshSessionsTrigger(prev => prev + 1);
     } catch (err) {
       addLog({ agent: 'System', message: t.connectionError, type: 'error' });
@@ -98,10 +127,12 @@ export default function App() {
 
   const handleSelectConversation = async (sessionId: number, path: string, phase: Phase, mode: boolean) => {
     try {
-      await api.selectWorkspace(path);
+      await api.selectWorkspace(path, sessionId);
       setWorkspacePath(path);
       setCurrentPhase(phase);
       setLearningMode(mode);
+      setCurrentSessionId(sessionId);
+      localStorage.setItem('currentSessionId', String(sessionId));
       const history = await api.fetchSessionHistory(sessionId);
       setLogs(history);
     } catch (err) {
@@ -129,7 +160,7 @@ export default function App() {
     });
 
     try {
-      await api.sendMessage(userPrompt, workspacePath, userImage);
+      await api.sendMessage(userPrompt, workspacePath, userImage, currentSessionId || undefined);
     } catch (err) {
       addLog({ agent: 'System', message: t.chatError, type: 'error' });
       setIsRunning(false);
@@ -169,7 +200,9 @@ export default function App() {
           <ConversationSidebar
             language={language}
             activeWorkspacePath={workspacePath}
+            currentSessionId={currentSessionId}
             onSelectConversation={handleSelectConversation}
+            onNewConversation={handleNewConversation}
             refreshTrigger={refreshSessionsTrigger}
             t={t}
           />

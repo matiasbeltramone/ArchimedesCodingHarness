@@ -10,8 +10,9 @@ const getHeaders = () => ({
 });
 
 export const api = {
-    async fetchState() {
-        const res = await fetch(`${BASE_URL}/state`, { headers: getHeaders() });
+    async fetchState(sessionId?: number) {
+        const url = sessionId ? `${BASE_URL}/state?sessionId=${sessionId}` : `${BASE_URL}/state`;
+        const res = await fetch(url, { headers: getHeaders() });
         if (!res.ok) throw new Error('Failed to fetch state');
         return res.json();
     },
@@ -46,11 +47,21 @@ export const api = {
         return res.json();
     },
 
-    async selectWorkspace(workspacePath: string) {
-        const res = await fetch(`${BASE_URL}/workspace/select`, {
+    async createNewSession(workspacePath: string) {
+        const res = await fetch(`${BASE_URL}/sessions/new`, {
             method: 'POST',
             headers: getHeaders(),
             body: JSON.stringify({ workspacePath })
+        });
+        if (!res.ok) throw new Error('Failed to create new session');
+        return res.json();
+    },
+
+    async selectWorkspace(workspacePath: string, sessionId?: number) {
+        const res = await fetch(`${BASE_URL}/workspace/select`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ workspacePath, sessionId })
         });
         if (!res.ok) throw new Error('Failed to select workspace');
         return res.json();
@@ -76,21 +87,21 @@ export const api = {
         return res.json();
     },
 
-    async setupWorkspace(workspacePath: string) {
+    async setupWorkspace(workspacePath: string, sessionId?: number) {
         const res = await fetch(`${BASE_URL}/workspace/setup`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ workspacePath })
+            body: JSON.stringify({ workspacePath, sessionId })
         });
         if (!res.ok) throw new Error('Setup failed');
         return res;
     },
 
-    async sendMessage(prompt: string, workspacePath: string, image: string | null) {
+    async sendMessage(prompt: string, workspacePath: string, image: string | null, sessionId?: number) {
         const res = await fetch(`${BASE_URL}/chat`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ prompt, workspacePath, image })
+            body: JSON.stringify({ prompt, workspacePath, image, sessionId })
         });
         if (!res.ok) throw new Error('Chat failed');
         return res;
@@ -115,33 +126,44 @@ export const api = {
         return res;
     },
 
-    async toggleLanguage(lang: 'es' | 'en') {
+    async toggleLanguage(lang: 'es' | 'en', sessionId?: number) {
         const res = await fetch(`${BASE_URL}/language`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ lang })
+            body: JSON.stringify({ lang, sessionId })
         });
         if (!res.ok) throw new Error('Failed to change language');
         return res.json();
     },
 
-    async toggleLearningMode(active: boolean) {
+    async toggleLearningMode(active: boolean, sessionId?: number) {
         const res = await fetch(`${BASE_URL}/learning-mode`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ active })
+            body: JSON.stringify({ active, sessionId })
         });
         if (!res.ok) throw new Error('Failed to toggle learning mode');
         return res.json();
     },
 
-    async transitionPhase(phase: string) {
+    async transitionPhase(phase: string, sessionId?: number) {
         const res = await fetch(`${BASE_URL}/phase/transition`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ phase })
+            body: JSON.stringify({ phase, sessionId })
         });
         if (!res.ok) throw new Error('Phase transition failed');
         return res.json();
     }
 };
+
+
+
+
+
+
+
+
+
+
+

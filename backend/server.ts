@@ -96,20 +96,22 @@ app.post('/admin/users/role', requireAuth, requireAdmin, async (req: AuthRequest
 });
 
 app.get('/state', requireAuth, async (req: AuthRequest, res) => {
-  const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
+  const sessionId = req.query.sessionId ? Number(req.query.sessionId) : undefined;
+  const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath(), 'es', sessionId);
+  if (session && session.workspace_path) {
+    setActiveWorkspacePath(session.workspace_path);
+  }
   res.json(session);
 });
 
 app.get('/sessions', requireAuth, async (req: AuthRequest, res) => {
   try {
-    console.log('[DEBUG /sessions] req.user:', req.user);
     const sessionsRes = await pool.query(`
       SELECT id, user_id, workspace_path, current_phase, learning_mode, updated_at
       FROM dev_sessions
       WHERE user_id = $1
       ORDER BY updated_at DESC
     `, [req.user!.userId]);
-    console.log('[DEBUG /sessions] Found sessions:', sessionsRes.rows);
     res.json(sessionsRes.rows);
   } catch (err: any) {
     console.error('[DEBUG /sessions] Error:', err);
@@ -117,13 +119,25 @@ app.get('/sessions', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.post('/workspace/select', requireAuth, async (req: AuthRequest, res) => {
+app.post('/sessions/new', requireAuth, async (req: AuthRequest, res) => {
   try {
     const { workspacePath } = req.body;
+    const targetPath = workspacePath || getActiveWorkspacePath();
+    setActiveWorkspacePath(targetPath);
+    const session = await SessionService.createNewSession(req.user!.userId, targetPath);
+    res.json(session);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/workspace/select', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { workspacePath, sessionId } = req.body;
     if (workspacePath) {
       setActiveWorkspacePath(workspacePath);
     }
-    const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
+    const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath(), 'es', sessionId);
     res.json(session);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -154,9 +168,9 @@ app.get('/sessions/:id/history', requireAuth, async (req: AuthRequest, res) => {
     const runsRes = await pool.query(`
       SELECT id, agent_name, prompt, response, status, turns_count, created_at
       FROM agent_runs
-      WHERE user_id = $1 AND workspace_path = $2
+      WHERE user_id = $1 AND (session_id = $2 OR (session_id IS NULL AND workspace_path = $3))
       ORDER BY created_at ASC
-    `, [req.user!.userId, workspacePath]);
+    `, [req.user!.userId, sessionId, workspacePath]);
 
     const runs = runsRes.rows;
     if (runs.length === 0) {
@@ -218,22 +232,22 @@ app.get('/sessions/:id/history', requireAuth, async (req: AuthRequest, res) => {
 
 
 app.post('/language', requireAuth, async (req: AuthRequest, res) => {
-  const { lang } = req.body;
-  const session = await SessionService.setLanguage(req.user!.userId, getActiveWorkspacePath(), lang);
+  const { lang, sessionId } = req.body;
+  const session = await SessionService.setLanguage(req.user!.userId, getActiveWorkspacePath(), lang, sessionId);
   emitStatus(getOrchestratorName(session.language), lang === 'es' ? `Idioma: Español` : `Language: English`, 'info');
   res.json({ success: true, language: lang });
 });
 
 app.post('/learning-mode', requireAuth, async (req: AuthRequest, res) => {
-  const { active } = req.body;
-  const session = await SessionService.setLearningMode(req.user!.userId, getActiveWorkspacePath(), active);
+  const { active, sessionId } = req.body;
+  const session = await SessionService.setLearningMode(req.user!.userId, getActiveWorkspacePath(), active, sessionId);
   emitStatus(getOrchestratorName(session.language), `Learning Mode: ${active}`, 'info');
   res.json({ success: true, learningMode: active });
 });
 
 app.post('/phase/transition', requireAuth, async (req: AuthRequest, res) => {
-  const { phase } = req.body;
-  const session = await SessionService.transitionPhase(req.user!.userId, getActiveWorkspacePath(), phase);
+  const { phase, sessionId } = req.body;
+  const session = await SessionService.transitionPhase(req.user!.userId, getActiveWorkspacePath(), phase, sessionId);
   emitStatus(getOrchestratorName(session.language), `Phase: ${phase}`, 'success');
   res.json({ success: true, currentPhase: phase });
 });
@@ -258,16 +272,16 @@ app.post('/chat/stop', requireAuth, (req, res) => {
 });
 
 app.post('/workspace/setup', requireAuth, (req: AuthRequest, res) => {
-  const { workspacePath } = req.body;
+  const { workspacePath, sessionId } = req.body;
   if (workspacePath) setActiveWorkspacePath(workspacePath);
   res.json({ status: 'processing' });
 
   (async () => {
     try {
-      const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
+      const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath(), 'es', sessionId);
       const handler = PhaseHandlers['COACH'];
       const updates = await handler(session, "Initialize workspace scan.");
-      await SessionService.updateSession(req.user!.userId, session.workspace_path, updates);
+      await SessionService.updateSession(req.user!.userId, session.workspace_path, updates, session.id);
       emitStatus('AgentCoach', 'Workspace scan complete.', 'finish_success');
     } catch (err: any) {
       emitStatus('System', `Error: ${err.message}`, 'finish_error');
@@ -276,17 +290,17 @@ app.post('/workspace/setup', requireAuth, (req: AuthRequest, res) => {
 });
 
 app.post('/chat', requireAuth, (req: AuthRequest, res) => {
-  const { prompt, workspacePath, image } = req.body;
+  const { prompt, workspacePath, image, sessionId } = req.body;
   if (workspacePath) setActiveWorkspacePath(workspacePath);
   res.json({ status: 'processing' });
 
   (async () => {
     try {
-      const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath());
+      const session = await SessionService.getOrCreateSession(req.user!.userId, getActiveWorkspacePath(), 'es', sessionId);
       const handler = PhaseHandlers[session.current_phase];
 
       const updates = await handler(session, prompt, image);
-      const updatedSession = await SessionService.updateSession(req.user!.userId, session.workspace_path, updates);
+      const updatedSession = await SessionService.updateSession(req.user!.userId, session.workspace_path, updates, session.id);
 
       if (updatedSession.learning_mode) {
         await runLearningMode(updatedSession, prompt, image);

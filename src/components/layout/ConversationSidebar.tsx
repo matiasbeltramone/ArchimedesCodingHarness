@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import type { Phase } from '../../types';
+import ConversationItem from './ConversationItem';
 
 interface Session {
     id: number;
@@ -14,7 +15,9 @@ interface Session {
 interface Props {
     language: 'es' | 'en';
     activeWorkspacePath: string;
+    currentSessionId: number | null;
     onSelectConversation: (sessionId: number, workspacePath: string, phase: Phase, learningMode: boolean) => void;
+    onNewConversation: () => void;
     refreshTrigger: number;
     t: any;
 }
@@ -22,7 +25,9 @@ interface Props {
 export default function ConversationSidebar({
     language,
     activeWorkspacePath,
+    currentSessionId,
     onSelectConversation,
+    onNewConversation,
     refreshTrigger,
     t
 }: Props) {
@@ -42,32 +47,7 @@ export default function ConversationSidebar({
 
     useEffect(() => {
         loadSessions();
-    }, [refreshTrigger, activeWorkspacePath]);
-
-    const getFolderFromPath = (fullPath: string) => {
-        if (!fullPath) return 'Workspace';
-        const parts = fullPath.split(/[/\\]/);
-        return parts[parts.length - 1] || fullPath;
-    };
-
-    const formatDate = (dateStr: string) => {
-        try {
-            const date = new Date(dateStr);
-            return date.toLocaleDateString(language === 'es' ? 'es-ES' : 'en-US', {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit'
-            });
-        } catch {
-            return dateStr;
-        }
-    };
-
-    const getPhaseLabel = (phase: string) => {
-        const key = `${phase.toLowerCase()}Phase`;
-        return t[key] || phase;
-    };
+    }, [refreshTrigger, activeWorkspacePath, currentSessionId]);
 
     return (
         <aside className="w-64 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl p-4 flex flex-col gap-4 shadow-2xl shadow-black/40">
@@ -82,7 +62,16 @@ export default function ConversationSidebar({
                 </p>
             </div>
 
-            <div className="flex-1 flex flex-col gap-2 overflow-y-auto max-h-[calc(100vh-220px)] pr-1 custom-scrollbar">
+            {/* Nuevo Ciclo / New Conversation Button */}
+            <button
+                onClick={onNewConversation}
+                className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 active:scale-[0.98]"
+            >
+                <span className="text-sm">+</span>
+                {language === 'es' ? 'Nuevo Ciclo / Chat' : 'New Cycle / Chat'}
+            </button>
+
+            <div className="flex-1 flex flex-col gap-2 overflow-y-auto max-h-[calc(100vh-270px)] pr-1 custom-scrollbar">
                 {loading ? (
                     <div className="flex items-center justify-center py-8 text-xs text-gray-500">
                         <span className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mr-2"></span>
@@ -94,39 +83,18 @@ export default function ConversationSidebar({
                     </div>
                 ) : (
                     sessions.map((session) => {
-                        const isActive = session.workspace_path === activeWorkspacePath;
+                        const isActive = currentSessionId !== null 
+                            ? session.id === currentSessionId 
+                            : session.workspace_path === activeWorkspacePath;
                         return (
-                            <button
+                            <ConversationItem
                                 key={session.id}
-                                onClick={() => onSelectConversation(session.id, session.workspace_path, session.current_phase as Phase, session.learning_mode)}
-                                className={`w-full text-left p-3 rounded-xl border transition flex flex-col gap-1.5 ${
-                                    isActive
-                                        ? 'bg-indigo-600/10 border-indigo-500/30 text-indigo-200'
-                                        : 'bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/10 text-gray-400'
-                                }`}
-                            >
-                                <div className="flex items-center justify-between w-full">
-                                    <span className={`text-xs font-bold truncate max-w-[140px] ${isActive ? 'text-indigo-300' : 'text-gray-200'}`}>
-                                        📁 {getFolderFromPath(session.workspace_path)}
-                                    </span>
-                                    <span className="text-[9px] text-gray-500 font-medium">
-                                        {formatDate(session.updated_at)}
-                                    </span>
-                                </div>
-                                <div className="text-[10px] truncate w-full text-gray-500 font-mono text-left">
-                                    {session.workspace_path}
-                                </div>
-                                <div className="flex items-center justify-between mt-1 text-[9px]">
-                                    <span className={`px-1.5 py-0.5 rounded font-semibold ${
-                                        isActive ? 'bg-indigo-500/20 text-indigo-300' : 'bg-gray-800 text-gray-400'
-                                    }`}>
-                                        {getPhaseLabel(session.current_phase)}
-                                    </span>
-                                    {session.learning_mode && (
-                                        <span className="text-indigo-400 font-bold">🎓 Socrates</span>
-                                    )}
-                                </div>
-                            </button>
+                                session={session}
+                                isActive={isActive}
+                                language={language}
+                                onSelect={onSelectConversation}
+                                t={t}
+                            />
                         );
                     })
                 )}
