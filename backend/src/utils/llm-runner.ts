@@ -14,6 +14,41 @@ function getOrchestratorName(lang: string): string {
     return lang === 'es' ? 'Orquestador' : 'Orchestrator';
 }
 
+function detectLoop(history: string[]): boolean {
+    if (history.length < 3) return false;
+    
+    // 1. Check for 3 consecutive identical calls
+    const last = history[history.length - 1];
+    if (history.slice(-3).every(h => h === last)) {
+        return true;
+    }
+
+    // 2. Check for repeating pattern of length 2 (e.g. A, B, A, B, A, B)
+    if (history.length >= 6) {
+        const len = history.length;
+        const p1 = history[len - 1];
+        const p2 = history[len - 2];
+        if (history[len - 3] === p1 && history[len - 4] === p2 &&
+            history[len - 5] === p1 && history[len - 6] === p2) {
+            return true;
+        }
+    }
+
+    // 3. Check for repeating pattern of length 3 (e.g. A, B, C, A, B, C, A, B, C)
+    if (history.length >= 9) {
+        const len = history.length;
+        const p1 = history[len - 1];
+        const p2 = history[len - 2];
+        const p3 = history[len - 3];
+        if (history[len - 4] === p1 && history[len - 5] === p2 && history[len - 6] === p3 &&
+            history[len - 7] === p1 && history[len - 8] === p2 && history[len - 9] === p3) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 export async function ejecutarAgente(
     agent: LlmAgent,
     prompt: string,
@@ -71,13 +106,15 @@ export async function ejecutarAgente(
 
     let finalResponse = '';
     let turnCount = 0;
-    let maxTurns = 5;
+    let maxTurns = 30; // Default max turns for agents
 
     if (agent.name === 'AgentCoach' || agent.name === 'AgentAnalyst') {
-        maxTurns = 4;
+        maxTurns = 15;
     } else if (agent.name === 'AgentDeveloper') {
-        maxTurns = 10;
+        maxTurns = 60;
     }
+
+    const toolCallHistory: string[] = [];
 
     try {
         for await (const event of runner.runEphemeral({
@@ -151,6 +188,19 @@ export async function ejecutarAgente(
                             message: callMsg,
                             meta: { name: call.functionCall.name, args: call.functionCall.args }
                         });
+
+                        // Keep track of tool calls history to detect infinite loops
+                        const callKey = `${call.functionCall.name}:${JSON.stringify(call.functionCall.args)}`;
+                        toolCallHistory.push(callKey);
+                        if (detectLoop(toolCallHistory)) {
+                            const loopWarning = language === 'es'
+                                ? `[Bucle Detectado] El agente ${agent.name} ha entrado en un bucle repetitivo de llamadas a herramientas.`
+                                : `[Loop Detected] Agent ${agent.name} has entered a repetitive loop of tool calls.`;
+                            emitStatus(agent.name, loopWarning, 'error');
+                            await logAgentEvent(runId, { event_type: 'error', message: loopWarning });
+                            await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });
+                            throw new Error(loopWarning);
+                        }
                     }
                 }
             }
