@@ -126,6 +126,21 @@ export async function initDb() {
       );
     `);
 
+    // 8. Create well_lit_paths table for learning mode improvements
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS well_lit_paths (
+        id SERIAL PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'general',
+        pattern TEXT NOT NULL DEFAULT '',
+        example TEXT NOT NULL DEFAULT '',
+        tags TEXT[] NOT NULL DEFAULT '{}',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
     dbInitialized = true;
     console.log('[PostgreSQL] Database initialized and multi-tenant tables verified.');
   } catch (err: any) {
@@ -534,4 +549,77 @@ export async function getAnalyticsData() {
     console.error('[PostgreSQL] Error fetching analytics data:', err.message);
     throw err;
   }
+}
+
+// ==========================================
+// WELL-LIT PATHS CRUD
+// ==========================================
+
+export interface WellLitPath {
+  id?: number;
+  title: string;
+  description: string;
+  category: string;
+  pattern: string;
+  example: string;
+  tags: string[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export async function getWellLitPaths(): Promise<WellLitPath[]> {
+  await initDb();
+  try {
+    const res = await pool.query(`
+      SELECT id, title, description, category, pattern, example, tags, created_at, updated_at
+      FROM well_lit_paths
+      ORDER BY category ASC, title ASC
+    `);
+    return res.rows;
+  } catch (err: any) {
+    console.error('[PostgreSQL] Error fetching well-lit paths:', err.message);
+    return [];
+  }
+}
+
+export async function createWellLitPath(path: Omit<WellLitPath, 'id' | 'created_at' | 'updated_at'>): Promise<WellLitPath> {
+  await initDb();
+  const res = await pool.query(
+    `INSERT INTO well_lit_paths (title, description, category, pattern, example, tags, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+     RETURNING *`,
+    [path.title, path.description, path.category, path.pattern, path.example, path.tags]
+  );
+  return res.rows[0];
+}
+
+export async function updateWellLitPath(id: number, path: Partial<Omit<WellLitPath, 'id' | 'created_at'>>): Promise<WellLitPath | null> {
+  await initDb();
+  const fields: string[] = [];
+  const values: any[] = [];
+  let idx = 1;
+  if (path.title !== undefined)       { fields.push(`title = $${idx++}`);       values.push(path.title); }
+  if (path.description !== undefined) { fields.push(`description = $${idx++}`); values.push(path.description); }
+  if (path.category !== undefined)    { fields.push(`category = $${idx++}`);    values.push(path.category); }
+  if (path.pattern !== undefined)     { fields.push(`pattern = $${idx++}`);     values.push(path.pattern); }
+  if (path.example !== undefined)     { fields.push(`example = $${idx++}`);     values.push(path.example); }
+  if (path.tags !== undefined)        { fields.push(`tags = $${idx++}`);        values.push(path.tags); }
+  fields.push(`updated_at = CURRENT_TIMESTAMP`);
+  if (fields.length === 1) return null; // Only the timestamp, nothing changed
+  values.push(id);
+  const res = await pool.query(
+    `UPDATE well_lit_paths SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+    values
+  );
+  return res.rows.length > 0 ? res.rows[0] : null;
+}
+
+export async function deleteWellLitPath(id: number): Promise<boolean> {
+  await initDb();
+  const res = await pool.query('DELETE FROM well_lit_paths WHERE id = $1 RETURNING id', [id]);
+  return res.rows.length > 0;
+}
+
+export async function getWellLitPathsForLearning(): Promise<WellLitPath[]> {
+  return getWellLitPaths();
 }

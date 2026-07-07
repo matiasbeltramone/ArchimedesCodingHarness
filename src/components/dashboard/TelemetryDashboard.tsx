@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import type { RunData, EventData } from '../../types';
 
@@ -11,7 +11,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     const [data, setData] = useState<{ runs: RunData[]; events: EventData[] }>({ runs: [], events: [] });
     const [loading, setLoading] = useState(true);
     const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
-    const [activeTab, setActiveTab] = useState<'telemetry' | 'users' | 'sessions' | 'settings' | 'analytics'>('telemetry');
+    const [activeTab, setActiveTab] = useState<'telemetry' | 'users' | 'sessions' | 'settings' | 'analytics' | 'welllit'>('telemetry');
     const [users, setUsers] = useState<{ id: number; email: string; role: 'admin' | 'user'; created_at: string }[]>([]);
     const [usersLoading, setUsersLoading] = useState(false);
     const [userError, setUserError] = useState('');
@@ -26,6 +26,31 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     // Analytics & Surveys State
     const [analyticsData, setAnalyticsData] = useState<any>(null);
     const [analyticsLoading, setAnalyticsLoading] = useState(true);
+
+    // Well-Lit Paths State
+    interface WellLitPath {
+        id?: number;
+        title: string;
+        description: string;
+        category: string;
+        pattern: string;
+        example: string;
+        tags: string[];
+        created_at?: string;
+        updated_at?: string;
+    }
+    const WELLLIT_CATEGORIES = ['general', 'frontend', 'backend', 'architecture', 'security', 'testing', 'devops', 'performance'];
+    const [wellLitPaths, setWellLitPaths] = useState<WellLitPath[]>([]);
+    const [wellLitLoading, setWellLitLoading] = useState(false);
+    const [wellLitError, setWellLitError] = useState('');
+    const [wellLitSaving, setWellLitSaving] = useState(false);
+    const [showWellLitForm, setShowWellLitForm] = useState(false);
+    const [editingPath, setEditingPath] = useState<WellLitPath | null>(null);
+    const [wellLitForm, setWellLitForm] = useState<WellLitPath>({
+        title: '', description: '', category: 'general', pattern: '', example: '', tags: []
+    });
+    const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+    const [deletingId, setDeletingId] = useState<number | null>(null);
 
     const fetchTelemetry = async () => {
         setLoading(true);
@@ -74,6 +99,84 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         } finally {
             setAnalyticsLoading(false);
         }
+    };
+
+    const fetchWellLitPaths = async () => {
+        setWellLitLoading(true);
+        setWellLitError('');
+        try {
+            const data = await api.fetchAdminWellLitPaths();
+            setWellLitPaths(data);
+            // Auto-expand all categories
+            const cats: Record<string, boolean> = {};
+            data.forEach((p: WellLitPath) => { cats[p.category] = true; });
+            setExpandedCategories(cats);
+        } catch (err: any) {
+            setWellLitError(err.message || 'Error fetching well-lit paths');
+        } finally {
+            setWellLitLoading(false);
+        }
+    };
+
+    const openCreateForm = () => {
+        setEditingPath(null);
+        setWellLitForm({ title: '', description: '', category: 'general', pattern: '', example: '', tags: [] });
+        setShowWellLitForm(true);
+        setWellLitError('');
+    };
+
+    const openEditForm = (path: WellLitPath) => {
+        setEditingPath(path);
+        setWellLitForm({ ...path });
+        setShowWellLitForm(true);
+        setWellLitError('');
+    };
+
+    const handleWellLitSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setWellLitSaving(true);
+        setWellLitError('');
+        try {
+            if (editingPath?.id) {
+                await api.updateWellLitPath(editingPath.id, wellLitForm);
+            } else {
+                await api.createWellLitPath(wellLitForm);
+            }
+            await fetchWellLitPaths();
+            setShowWellLitForm(false);
+        } catch (err: any) {
+            setWellLitError(err.message || 'Error saving well-lit path');
+        } finally {
+            setWellLitSaving(false);
+        }
+    };
+
+    const handleWellLitDelete = async (id: number) => {
+        setDeletingId(id);
+        try {
+            await api.deleteWellLitPath(id);
+            setWellLitPaths(prev => prev.filter(p => p.id !== id));
+        } catch (err: any) {
+            setWellLitError(err.message || 'Error deleting well-lit path');
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
+    const toggleCategory = (cat: string) => {
+        setExpandedCategories(prev => ({ ...prev, [cat]: !prev[cat] }));
+    };
+
+    const wellLitByCategory = wellLitPaths.reduce((acc, p) => {
+        const cat = p.category || 'general';
+        if (!acc[cat]) acc[cat] = [];
+        acc[cat].push(p);
+        return acc;
+    }, {} as Record<string, WellLitPath[]>);
+
+    const CATEGORY_ICONS: Record<string, string> = {
+        general: '🔆', frontend: '🖥️', backend: '⚙️', architecture: '🏛️',
+        security: '🔒', testing: '🧪', devops: '🚀', performance: '⚡'
     };
 
     const handleToggleRole = async (userId: number, currentRole: 'admin' | 'user') => {
@@ -125,6 +228,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         fetchSessions();
         fetchSettings();
         fetchAnalytics();
+        fetchWellLitPaths();
     }, []);
 
     // Calculate statistics
@@ -154,7 +258,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                 </div>
                 <div className="flex items-center gap-3">
                     <button
-                        onClick={activeTab === 'telemetry' ? fetchTelemetry : (activeTab === 'users' ? fetchUsers : (activeTab === 'sessions' ? fetchSessions : (activeTab === 'analytics' ? fetchAnalytics : fetchSettings)))}
+                        onClick={activeTab === 'telemetry' ? fetchTelemetry : (activeTab === 'users' ? fetchUsers : (activeTab === 'sessions' ? fetchSessions : (activeTab === 'analytics' ? fetchAnalytics : (activeTab === 'welllit' ? fetchWellLitPaths : fetchSettings))))}
                         className="px-4 py-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5"
                     >
                         <span>🔄</span> {language === 'es' ? 'Actualizar' : 'Refresh'}
@@ -209,6 +313,16 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                     }`}
                 >
                     <span>📈</span> {language === 'es' ? 'Encuestas y Razonamiento' : 'Surveys & Analytics'}
+                </button>
+                <button
+                    onClick={() => setActiveTab('welllit')}
+                    className={`pb-3 text-sm font-bold transition flex items-center gap-2 ${
+                        activeTab === 'welllit'
+                            ? 'text-amber-400 border-b-2 border-amber-500'
+                            : 'text-gray-400 hover:text-gray-200'
+                    }`}
+                >
+                    <span>🔆</span> {language === 'es' ? 'Rutas Bien Iluminadas' : 'Well-Lit Paths'}
                 </button>
                 <button
                     onClick={() => setActiveTab('settings')}
@@ -711,6 +825,263 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                     )}
                 </div>
             ) : null}
+
+            {activeTab === 'welllit' && (
+                <div className="flex-1 flex flex-col gap-5 overflow-y-auto pr-2">
+                    {/* Header row */}
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <h3 className="text-sm font-bold text-gray-200 flex items-center gap-2">
+                                <span>🔆</span> {language === 'es' ? 'Rutas Bien Iluminadas' : 'Well-Lit Paths'}
+                            </h3>
+                            <p className="text-xs text-gray-400 mt-1 leading-relaxed max-w-2xl">
+                                {language === 'es'
+                                    ? 'Define los estándares y mejores prácticas que el modo aprendizaje usará para comparar el código del learner y generar recomendaciones personalizadas.'
+                                    : 'Define the standards and best practices that learning mode will use to compare the learner\'s code and generate personalized improvement recommendations.'}
+                            </p>
+                        </div>
+                        <button
+                            onClick={openCreateForm}
+                            className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shadow-lg shadow-amber-600/20 flex-shrink-0"
+                        >
+                            <span>➕</span> {language === 'es' ? 'Nueva Ruta' : 'New Path'}
+                        </button>
+                    </div>
+
+                    {/* Error */}
+                    {wellLitError && (
+                        <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-xl text-xs flex items-center gap-2 font-medium">
+                            <span>⚠️</span> {wellLitError}
+                        </div>
+                    )}
+
+                    {/* Modal Form */}
+                    {showWellLitForm && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+                            <div className="bg-gray-900 border border-white/10 rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col overflow-hidden">
+                                <div className="p-5 border-b border-white/10 flex justify-between items-center bg-gray-950/50">
+                                    <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
+                                        <span>🔆</span>
+                                        {editingPath ? (language === 'es' ? 'Editar Ruta Bien Iluminada' : 'Edit Well-Lit Path') : (language === 'es' ? 'Nueva Ruta Bien Iluminada' : 'New Well-Lit Path')}
+                                    </h3>
+                                    <button onClick={() => setShowWellLitForm(false)} className="text-gray-400 hover:text-white text-lg leading-none transition">✕</button>
+                                </div>
+                                <form onSubmit={handleWellLitSave} className="flex flex-col gap-4 p-5 overflow-y-auto max-h-[75vh]">
+                                    {/* Title */}
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                                            {language === 'es' ? 'Título *' : 'Title *'}
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={wellLitForm.title}
+                                            onChange={e => setWellLitForm(f => ({ ...f, title: e.target.value }))}
+                                            required
+                                            placeholder={language === 'es' ? 'Ej: Usar React.memo para evitar re-renders' : 'E.g.: Use React.memo to avoid re-renders'}
+                                            className="px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-gray-100 placeholder-gray-600 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition"
+                                        />
+                                    </div>
+                                    {/* Category */}
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                                            {language === 'es' ? 'Categoría' : 'Category'}
+                                        </label>
+                                        <select
+                                            value={wellLitForm.category}
+                                            onChange={e => setWellLitForm(f => ({ ...f, category: e.target.value }))}
+                                            className="px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-gray-100 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition"
+                                        >
+                                            {WELLLIT_CATEGORIES.map(cat => (
+                                                <option key={cat} value={cat}>{CATEGORY_ICONS[cat] || '📁'} {cat.charAt(0).toUpperCase() + cat.slice(1)}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    {/* Description */}
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                                            {language === 'es' ? 'Descripción * (¿Por qué esta práctica importa?)' : 'Description * (Why does this practice matter?)'}
+                                        </label>
+                                        <textarea
+                                            value={wellLitForm.description}
+                                            onChange={e => setWellLitForm(f => ({ ...f, description: e.target.value }))}
+                                            required
+                                            rows={3}
+                                            placeholder={language === 'es' ? 'Explica el impacto de seguir esta práctica...' : 'Explain the impact of following this practice...'}
+                                            className="px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-gray-100 placeholder-gray-600 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition resize-none leading-relaxed"
+                                        />
+                                    </div>
+                                    {/* Pattern */}
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                                            {language === 'es' ? 'Patrón / Anti-patrón a detectar' : 'Pattern / Anti-pattern to detect'}
+                                        </label>
+                                        <textarea
+                                            value={wellLitForm.pattern}
+                                            onChange={e => setWellLitForm(f => ({ ...f, pattern: e.target.value }))}
+                                            rows={3}
+                                            placeholder={language === 'es' ? 'Describe el patrón de código a buscar (puede ser regex, texto o descripción)' : 'Describe the code pattern to look for (can be regex, text, or description)'}
+                                            className="px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-gray-300 placeholder-gray-600 font-mono focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition resize-none leading-relaxed"
+                                        />
+                                    </div>
+                                    {/* Example */}
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                                            {language === 'es' ? 'Ejemplo de implementación correcta' : 'Example of correct implementation'}
+                                        </label>
+                                        <textarea
+                                            value={wellLitForm.example}
+                                            onChange={e => setWellLitForm(f => ({ ...f, example: e.target.value }))}
+                                            rows={4}
+                                            placeholder={language === 'es' ? '// Ejemplo de código correcto...\nconst Comp = React.memo(() => <div/>);' : '// Correct code example...\nconst Comp = React.memo(() => <div/>);'}
+                                            className="px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-gray-300 placeholder-gray-600 font-mono focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition resize-none leading-relaxed"
+                                        />
+                                    </div>
+                                    {/* Tags */}
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                                            {language === 'es' ? 'Tags (separados por coma)' : 'Tags (comma-separated)'}
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={wellLitForm.tags.join(', ')}
+                                            onChange={e => setWellLitForm(f => ({ ...f, tags: e.target.value.split(',').map(t => t.trim()).filter(Boolean) }))}
+                                            placeholder="react, performance, memoization"
+                                            className="px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-gray-100 placeholder-gray-600 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition"
+                                        />
+                                    </div>
+                                    {/* Error in form */}
+                                    {wellLitError && (
+                                        <div className="p-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-xl text-xs">{wellLitError}</div>
+                                    )}
+                                    {/* Actions */}
+                                    <div className="flex gap-3 pt-2 border-t border-white/5">
+                                        <button
+                                            type="submit"
+                                            disabled={wellLitSaving}
+                                            className="px-5 py-2.5 bg-amber-600 hover:bg-amber-500 disabled:bg-amber-800 text-white text-xs font-bold rounded-xl transition flex items-center gap-2"
+                                        >
+                                            {wellLitSaving ? <><span className="animate-spin">🔄</span>{language === 'es' ? 'Guardando...' : 'Saving...'}</> : <><span>💾</span>{language === 'es' ? 'Guardar' : 'Save'}</>}
+                                        </button>
+                                        <button type="button" onClick={() => setShowWellLitForm(false)} className="px-4 py-2.5 bg-white/5 hover:bg-white/10 text-gray-300 text-xs font-bold rounded-xl transition">
+                                            {language === 'es' ? 'Cancelar' : 'Cancel'}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Paths List */}
+                    {wellLitLoading ? (
+                        <div className="flex items-center justify-center h-48 text-xs text-gray-400">
+                            <span className="animate-spin mr-2">🔄</span> {language === 'es' ? 'Cargando rutas...' : 'Loading paths...'}
+                        </div>
+                    ) : wellLitPaths.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center h-48 text-xs text-gray-500 gap-3">
+                            <span className="text-4xl">🔆</span>
+                            <p>{language === 'es' ? 'No hay rutas bien iluminadas configuradas.' : 'No well-lit paths configured yet.'}</p>
+                            <button onClick={openCreateForm} className="px-4 py-2 bg-amber-600/20 border border-amber-500/30 hover:bg-amber-600/30 text-amber-400 text-xs font-bold rounded-xl transition">
+                                {language === 'es' ? '+ Crear la primera' : '+ Create the first one'}
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="flex flex-col gap-3">
+                            {Object.entries(wellLitByCategory).map(([category, paths]) => (
+                                <div key={category} className="bg-gray-900/40 border border-white/5 rounded-2xl overflow-hidden shadow-lg">
+                                    {/* Category Header (collapsible) */}
+                                    <button
+                                        onClick={() => toggleCategory(category)}
+                                        className="w-full flex items-center justify-between p-4 hover:bg-white/[0.02] transition"
+                                    >
+                                        <div className="flex items-center gap-3">
+                                            <span className="text-lg">{CATEGORY_ICONS[category] || '📁'}</span>
+                                            <div className="text-left">
+                                                <span className="text-sm font-bold text-gray-200 capitalize">{category}</span>
+                                                <span className="ml-2 px-1.5 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] font-bold rounded">
+                                                    {paths.length} {paths.length === 1 ? 'path' : 'paths'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <span className="text-gray-400 text-sm">{expandedCategories[category] ? '▼' : '▶'}</span>
+                                    </button>
+                                    {/* Category Items */}
+                                    {expandedCategories[category] && (
+                                        <div className="divide-y divide-white/5 border-t border-white/5">
+                                            {paths.map(path => (
+                                                <div key={path.id} className="p-4 hover:bg-white/[0.015] transition group">
+                                                    <div className="flex items-start justify-between gap-4">
+                                                        <div className="flex-1 min-w-0">
+                                                            <h4 className="text-sm font-semibold text-gray-200 flex items-center gap-2">
+                                                                <span className="text-amber-400">✦</span>
+                                                                {path.title}
+                                                            </h4>
+                                                            <p className="text-xs text-gray-400 mt-1 leading-relaxed">{path.description}</p>
+                                                            {/* Tags */}
+                                                            {path.tags.length > 0 && (
+                                                                <div className="flex flex-wrap gap-1 mt-2">
+                                                                    {path.tags.map(tag => (
+                                                                        <span key={tag} className="px-1.5 py-0.5 bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[10px] rounded font-medium">#{tag}</span>
+                                                                    ))}
+                                                                </div>
+                                                            )}
+                                                            {/* Collapsible details */}
+                                                            {(path.pattern || path.example) && (
+                                                                <details className="mt-3 group/details">
+                                                                    <summary className="text-[10px] font-bold text-gray-500 hover:text-gray-300 cursor-pointer select-none transition">
+                                                                        {language === 'es' ? '▶ Ver patrón y ejemplo' : '▶ View pattern & example'}
+                                                                    </summary>
+                                                                    <div className="mt-2 flex flex-col gap-2">
+                                                                        {path.pattern && (
+                                                                            <div className="bg-black/30 border border-white/5 rounded-xl p-3">
+                                                                                <span className="text-[9px] text-amber-400 font-bold uppercase tracking-wider block mb-1.5">
+                                                                                    {language === 'es' ? 'Patrón a detectar' : 'Pattern to detect'}
+                                                                                </span>
+                                                                                <pre className="text-[11px] text-gray-300 font-mono whitespace-pre-wrap leading-relaxed">{path.pattern}</pre>
+                                                                            </div>
+                                                                        )}
+                                                                        {path.example && (
+                                                                            <div className="bg-emerald-950/30 border border-emerald-500/10 rounded-xl p-3">
+                                                                                <span className="text-[9px] text-emerald-400 font-bold uppercase tracking-wider block mb-1.5">
+                                                                                    {language === 'es' ? 'Implementación correcta' : 'Correct implementation'}
+                                                                                </span>
+                                                                                <pre className="text-[11px] text-gray-300 font-mono whitespace-pre-wrap leading-relaxed">{path.example}</pre>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                </details>
+                                                            )}
+                                                        </div>
+                                                        {/* Action buttons */}
+                                                        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition flex-shrink-0">
+                                                            <button
+                                                                onClick={() => openEditForm(path)}
+                                                                className="px-2.5 py-1.5 bg-white/5 border border-white/10 hover:bg-indigo-500/20 hover:border-indigo-500/30 text-gray-300 hover:text-indigo-300 rounded-lg text-[10px] font-bold transition"
+                                                            >
+                                                                ✏️ {language === 'es' ? 'Editar' : 'Edit'}
+                                                            </button>
+                                                            <button
+                                                                onClick={() => {
+                                                                    if (window.confirm(language === 'es' ? '¿Eliminar esta ruta?' : 'Delete this path?')) {
+                                                                        if (path.id) handleWellLitDelete(path.id);
+                                                                    }
+                                                                }}
+                                                                disabled={deletingId === path.id}
+                                                                className="px-2.5 py-1.5 bg-white/5 border border-white/10 hover:bg-rose-500/20 hover:border-rose-500/30 text-gray-300 hover:text-rose-400 rounded-lg text-[10px] font-bold transition disabled:opacity-50"
+                                                            >
+                                                                {deletingId === path.id ? '⏳' : '🗑️'} {language === 'es' ? 'Eliminar' : 'Delete'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
 
             {activeTab === 'settings' && (
                 <div className="flex-1 flex flex-col gap-6 overflow-hidden">

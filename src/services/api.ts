@@ -224,5 +224,49 @@ export const api = {
         const res = await fetch(`${BASE_URL}/admin/analytics`, { headers: getHeaders() });
         if (!res.ok) throw new Error('Failed to fetch analytics');
         return res.json();
+    },
+
+    // ==========================================
+    // WELL-LIT PATHS (ADMIN CRUD + USER READ)
+    // ==========================================
+    fetchWellLitPaths: async () => {
+        const res = await fetch(`${BASE_URL}/well-lit-paths`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch well-lit paths');
+        return res.json();
+    },
+
+    fetchAdminWellLitPaths: async () => {
+        const res = await fetch(`${BASE_URL}/admin/well-lit-paths`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch admin well-lit paths');
+        return res.json();
+    },
+
+    createWellLitPath: async (path: { title: string; description: string; category: string; pattern: string; example: string; tags: string[] }) => {
+        const res = await fetch(`${BASE_URL}/admin/well-lit-paths`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify(path)
+        });
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+    },
+
+    updateWellLitPath: async (id: number, path: { title?: string; description?: string; category?: string; pattern?: string; example?: string; tags?: string[] }) => {
+        const res = await fetch(`${BASE_URL}/admin/well-lit-paths/${id}`, {
+            method: 'PUT',
+            headers: getHeaders(),
+            body: JSON.stringify(path)
+        });
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+    },
+
+    deleteWellLitPath: async (id: number) => {
+        const res = await fetch(`${BASE_URL}/admin/well-lit-paths/${id}`, {
+            method: 'DELETE',
+            headers: getHeaders()
+        });
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
     }
 };

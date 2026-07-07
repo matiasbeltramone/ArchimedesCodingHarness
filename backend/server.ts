@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { initDb, getTelemetryData, pool, getSystemSetting, setSystemSetting, savePhaseFeedback, getFeedbackForRun, getAnalyticsData } from './db.ts';
+import { initDb, getTelemetryData, pool, getSystemSetting, setSystemSetting, savePhaseFeedback, getFeedbackForRun, getAnalyticsData, getWellLitPaths, createWellLitPath, updateWellLitPath, deleteWellLitPath } from './db.ts';
 import { SessionService } from './src/services/session.service.ts';
 import { PhaseHandlers, runLearningMode } from './src/orchestrator/phase.runner.ts';
 import { clearUpdatesQueue, emitStatus, pendingResolvers } from './events.ts';
@@ -396,3 +396,80 @@ app.post('/chat', requireAuth, (req: AuthRequest, res) => {
 export function startServer(port: number = 8080) {
   app.listen(port, () => console.log(`Server running on http://localhost:${port}`));
 }
+
+// ==========================================
+// WELL-LIT PATHS ROUTES (ADMIN CRUD)
+// ==========================================
+
+// List all well-lit paths (admin-only)
+app.get('/admin/well-lit-paths', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const paths = await getWellLitPaths();
+    res.json(paths);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Read well-lit paths for learning mode (any authenticated user)
+app.get('/well-lit-paths', requireAuth, async (_req, res) => {
+  try {
+    const paths = await getWellLitPaths();
+    res.json(paths);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Create a new well-lit path
+app.post('/admin/well-lit-paths', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { title, description, category, pattern, example, tags } = req.body;
+    if (!title || !description) {
+      return res.status(400).json({ error: 'title and description are required' });
+    }
+    const created = await createWellLitPath({
+      title,
+      description,
+      category: category || 'general',
+      pattern: pattern || '',
+      example: example || '',
+      tags: Array.isArray(tags) ? tags : (tags ? String(tags).split(',').map((t: string) => t.trim()).filter(Boolean) : [])
+    });
+    res.status(201).json(created);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update a well-lit path
+app.put('/admin/well-lit-paths/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { title, description, category, pattern, example, tags } = req.body;
+    const updated = await updateWellLitPath(id, {
+      title,
+      description,
+      category,
+      pattern,
+      example,
+      tags: Array.isArray(tags) ? tags : (tags ? String(tags).split(',').map((t: string) => t.trim()).filter(Boolean) : undefined)
+    });
+    if (!updated) return res.status(404).json({ error: 'Not found or nothing to update' });
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Delete a well-lit path
+app.delete('/admin/well-lit-paths/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const deleted = await deleteWellLitPath(id);
+    if (!deleted) return res.status(404).json({ error: 'Well-lit path not found' });
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
