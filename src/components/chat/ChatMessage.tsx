@@ -1,86 +1,64 @@
-import type { EventLog } from '../../types';
-import CollapsibleLog from '../ui/CollapsibleLog';
-import AgentRunSummaryCard from '../ui/AgentRunSummaryCard';
+import React from 'react';
+import ReactMarkdown from 'react-markdown';
+import LearningCapsule from './LearningCapsule';
+import LearningInsightsCard from './LearningInsightsCard';
 
 interface Props {
-    log: EventLog;
+    log: any;
     translations: any;
     language: string;
 }
 
-export default function ChatMessage({ log, translations: t, language }: Props) {
-    // Mensajes del usuario
-    if (log.type === 'user') {
+export default function ChatMessage({ log, translations, language }: Props) {
+    const isUser = log.type === 'user' || log.agent === 'Tú' || log.agent === 'You';
+
+    if (log.agent === 'AgentSocrates') return <LearningCapsule log={log} translations={translations} language={language} />;
+
+    // Renderizado condicional de Insights (Si es JSON y tiene formato correcto)
+    if (log.agent === 'AgentCoach' && log.message.includes('"insights":')) {
+        try {
+            const jsonStr = log.message.substring(log.message.indexOf('{'), log.message.lastIndexOf('}') + 1);
+            const parsed = JSON.parse(jsonStr);
+            return (
+                <div className="self-start w-full max-w-[85%] animate-fade-in mb-4">
+                    <p className="text-gray-300 text-sm mb-4 leading-relaxed">{parsed.summary}</p>
+                    {parsed.insights && <LearningInsightsCard insights={parsed.insights} />}
+                </div>
+            );
+        } catch (e) { /* Si falla el parseo, sigue al markdown normal */ }
+    }
+
+    if (isUser) {
         return (
-            <div className="self-end max-w-[80%] flex flex-col gap-1 items-end animate-fade-in">
-                <span className="text-xs text-gray-400 font-semibold px-2">{t.you}</span>
-                <div className="bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed shadow-lg shadow-indigo-600/10 flex flex-col gap-2">
-                    {log.meta?.image && (
-                        <img
-                            src={log.meta.image}
-                            alt="Uploaded content"
-                            className="max-w-xs max-h-48 rounded-lg object-contain border border-white/10"
-                        />
-                    )}
-                    {log.message && <div>{log.message}</div>}
+            <div className="self-end max-w-[80%] flex flex-col gap-1 items-end animate-fade-in mb-4">
+                <span className="text-xs text-indigo-300 font-semibold px-2">{log.agent}</span>
+                <div className="bg-indigo-600/20 border border-indigo-500/30 text-white rounded-2xl rounded-tr-sm px-5 py-3 shadow-md">
+                    <p className="text-sm leading-relaxed">{log.message}</p>
                 </div>
             </div>
         );
     }
 
-    // Respuestas directas
-    if (log.type === 'response') {
-        return <CollapsibleLog log={log} t={t} />;
-    }
-
-    // Tarjeta resumen del agente
-    if (log.type === 'agent_run_summary') {
-        return <AgentRunSummaryCard summary={log.meta} language={language} />;
-    }
-
-    // Actividades en tiempo real
-    if (log.type === 'agent_activity_explore') {
-        const base = log.meta?.filename.split('/').pop() || log.meta?.filename;
-        return (
-            <div className="self-center w-full max-w-xl flex items-center gap-2 text-[11px] text-gray-500 py-1 px-4 animate-fade-in">
-                <span>📂</span> {language === 'es' ? 'Explorando' : 'Explored'}: <span className="font-mono text-gray-400">{base}</span>
-            </div>
-        );
-    }
-
-    if (log.type === 'agent_activity_edit') {
-        const base = log.meta?.filename.split('/').pop() || log.meta?.filename;
-        const ext = log.meta?.ext || 'TS';
-        let extBg = 'bg-blue-500/10 text-blue-300 border-blue-500/20';
-        if (['PY'].includes(ext)) extBg = 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20';
-        if (['JSON'].includes(ext)) extBg = 'bg-amber-500/10 text-amber-300 border-amber-500/20';
-        if (['MD', 'TXT'].includes(ext)) extBg = 'bg-gray-500/10 text-gray-300 border-gray-500/20';
-        return (
-            <div className="self-center w-full max-w-xl flex items-center gap-2 text-[11px] text-gray-300 py-1 px-4 animate-fade-in">
-                <span>✏️</span> {language === 'es' ? 'Editando' : 'Editing'} <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${extBg}`}>{ext}</span> <span className="font-mono text-gray-200">{base}</span> <span className="text-emerald-400 font-bold">+{log.meta?.added}</span> <span className="text-red-400 font-bold">-{log.meta?.deleted}</span>
-            </div>
-        );
-    }
-
-    if (log.type === 'agent_activity_thought') {
-        const sec = (log.meta?.durationMs / 1000).toFixed(1);
-        return (
-            <div className="self-center w-full max-w-xl flex items-center gap-2 text-[11px] text-gray-500 py-1 px-4 animate-fade-in">
-                <span>⚡</span> {language === 'es' ? `Pensando por ${sec}s` : `Thought for ${sec}s`}
-            </div>
-        );
-    }
-
-    // Logs genéricos del sistema decorados
-    let colorClasses = "text-gray-400 border-white/5 bg-white/5";
-    if (log.type === 'action') colorClasses = "text-sky-400 border-sky-500/20 bg-sky-500/5";
-    if (log.type === 'success' || log.type === 'finish_success') colorClasses = "text-emerald-400 border-emerald-500/20 bg-emerald-500/5";
-    if (log.type === 'warning') colorClasses = "text-amber-400 border-amber-500/20 bg-amber-500/5";
-    if (log.type === 'error' || log.type === 'finish_error') colorClasses = "text-red-400 border-red-500/20 bg-red-500/5";
-
     return (
-        <div className={`self-center w-full max-w-xl text-center border rounded-lg py-2 px-4 text-xs font-medium flex items-center justify-center gap-2 ${colorClasses}`}>
-            <span>⚙️</span> [{log.agent}]: {log.message}
+        <div className="self-start max-w-[85%] flex flex-col gap-1 items-start animate-fade-in mb-4 w-full">
+            <span className="text-xs text-gray-400 font-semibold px-2">{log.agent}</span>
+            <div className="bg-white/5 border border-white/10 rounded-2xl rounded-tl-sm px-5 py-3 text-sm text-gray-300 leading-relaxed overflow-hidden">
+                <div className="markdown-body">
+                    <ReactMarkdown
+                        components={{
+                            code: (props: any) => {
+                                const { children, className, inline, ...rest } = props;
+                                if (inline || !String(children).includes('\n')) {
+                                    return <code className="bg-white/10 text-indigo-300 px-1 py-0.5 rounded font-mono text-xs border border-white/5 mx-0.5" {...rest}>{children}</code>;
+                                }
+                                return <pre className="p-3 my-3 bg-black/60 rounded-xl border border-white/10 overflow-x-auto text-indigo-200 font-mono text-xs shadow-inner"><code className={className} {...rest}>{children}</code></pre>;
+                            }
+                        }}
+                    >
+                        {log.message}
+                    </ReactMarkdown>
+                </div>
+            </div>
         </div>
     );
 }

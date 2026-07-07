@@ -14,6 +14,9 @@ import TelemetryDashboard from './components/dashboard/TelemetryDashboard';
 import ChatInputForm from './components/chat/ChatInputForm';
 import ChatMessage from './components/chat/ChatMessage';
 import ActionApproval from './components/chat/ActionApproval';
+import PhaseTransitionApproval from './components/chat/PhaseTransitionApproval';
+import AgentRunSummaryCard from './components/chat/AgentRunSummaryCard';
+import CompactActivity from './components/chat/CompactActivity';
 
 export default function App() {
   // Estado de Autenticación
@@ -95,6 +98,30 @@ export default function App() {
       setRefreshSessionsTrigger(prev => prev + 1);
     }
   }, [isRunning]);
+
+  // --- HANDLERS PARA SINCRONIZAR UI CON BACKEND ---
+  const handleLanguageChange = async (newLang: 'es' | 'en') => {
+    setLanguage(newLang);
+    if (currentSessionId) {
+      try {
+        await api.setLanguage(newLang, currentSessionId);
+      } catch (err) {
+        console.error('Error al sincronizar el idioma con el backend:', err);
+      }
+    }
+  };
+
+  const handleLearningModeChange = async (newMode: boolean) => {
+    setLearningMode(newMode);
+    if (currentSessionId) {
+      try {
+        await api.setLearningMode(newMode, currentSessionId);
+      } catch (err) {
+        console.error('Error al sincronizar el modo aprendizaje con el backend:', err);
+      }
+    }
+  };
+  // ------------------------------------------------
 
   const handleNewConversation = async () => {
     try {
@@ -178,9 +205,12 @@ export default function App() {
   return (
     <div className="flex flex-col h-screen text-gray-100 overflow-hidden font-sans bg-[#0B0F19]">
       <Header
-        language={language} setLanguage={setLanguage}
-        learningMode={learningMode} setLearningMode={setLearningMode}
-        showDashboard={showDashboard} setShowDashboard={setShowDashboard}
+        language={language}
+        setLanguage={handleLanguageChange}
+        learningMode={learningMode}
+        setLearningMode={handleLearningModeChange}
+        showDashboard={showDashboard}
+        setShowDashboard={setShowDashboard}
         isAdmin={isAdmin}
         onSignOut={handleSignOut}
         t={t}
@@ -196,7 +226,7 @@ export default function App() {
         <TelemetryDashboard language={language} onClose={() => setShowDashboard(false)} />
       ) : (
         <main className="flex-1 flex overflow-hidden max-w-[1600px] w-full mx-auto p-6 gap-6 relative z-0">
-          
+
           <ConversationSidebar
             language={language}
             activeWorkspacePath={workspacePath}
@@ -212,13 +242,39 @@ export default function App() {
               {logs.length === 0 && (
                 <ChatMessage log={{ agent: 'Coach', message: t.welcomeMsg, type: 'response' }} translations={t} language={language} />
               )}
+
               {logs.map((log, idx) => {
-                // Renderizado condicional según tipo de evento
+                // 1. Intercepción de fase (Intervención Temprana)
+                if (log.type === 'require_confirmation_phase') {
+                  return <PhaseTransitionApproval key={idx} log={log} translations={t} language={language} />;
+                }
+
+                // 2. Aprobaciones de escritura, eliminación o comandos
                 if (log.type.includes('require_confirmation')) {
                   return <ActionApproval key={idx} log={log} translations={t} language={language} />;
                 }
+
+                // 3. Resumen final colapsable de la ejecución del agente
+                if (log.type === 'agent_run_summary') {
+                  return <AgentRunSummaryCard key={idx} summary={log.meta} language={language} />;
+                }
+
+                // 4. Actividad en vivo estilo terminal (Pensando, Explorando, Editando)
+                if (log.type.startsWith('agent_activity_') || log.type === 'info') {
+                  return <CompactActivity key={idx} log={log} />;
+                }
+
+                // 5. Mensajes estándar y Socráticos
                 return <ChatMessage key={idx} log={log} translations={t} language={language} />;
               })}
+
+              {/* INDICADOR VISUAL DE "PENSANDO" */}
+              {isRunning && activeAgent && (
+                <div className="flex items-center gap-3 text-sm font-mono text-indigo-400 animate-pulse pl-4 py-3 border-l-2 border-indigo-500 ml-2 mt-4 bg-indigo-500/5 rounded-r-xl w-max pr-6">
+                  <div className="w-4 h-4 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin"></div>
+                  <span className="font-bold">{activeAgent}</span> está procesando tareas...
+                </div>
+              )}
             </div>
 
             <ChatInputForm

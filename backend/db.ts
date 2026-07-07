@@ -325,3 +325,13 @@ export async function getTelemetryData(userId: number, isAdmin: boolean = false)
     return { runs: [], events: [] };
   }
 }
+
+export async function getCorporateRules(): Promise<string> {
+  return `
+- **Well-lit path Frontend**: Se prioriza Astro, React y TypeScript para interfaces de usuario.
+- **Well-lit path Backend**: Node.js u Go son los estándares de la compañía. No usar frameworks obsoletos.
+- **Seguridad**: Nunca debe haber claves API, tokens o contraseñas hardcodeadas en el código fuente.
+- **Sostenibilidad**: Se debe evaluar el impacto de la arquitectura (como calcular el carbon footprint) según las regulaciones europeas.
+- **Despliegue**: Todo proyecto debe estar preparado para contenedores o entornos aislados.
+  `;
+}

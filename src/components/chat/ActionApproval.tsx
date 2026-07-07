@@ -1,4 +1,3 @@
-// src/components/chat/ActionApproval.tsx
 import React, { useState } from 'react';
 import { api } from '../../services/api'; // Ajusta el path según tu estructura
 import DiffViewer from './DiffViewer';
@@ -36,8 +35,8 @@ export default function ActionApproval({ log, translations, language }: Props) {
     if (status !== 'pending') {
         return (
             <div className={`self-start max-w-[85%] flex items-center gap-2 px-4 py-2 rounded-lg border ${status === 'approved'
-                    ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                    : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
                 } text-xs font-bold animate-fade-in`}>
                 {status === 'approved' ? '✓ ' + translations.writeApproved : '✗ ' + translations.writeRejected}
             </div>
