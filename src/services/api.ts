@@ -208,5 +208,21 @@ export const api = {
         });
         if (!res.ok) throw new Error('Failed to update system settings');
         return res.json();
+    },
+
+    submitFeedback: async (runId: number, phase: string, rating: 'good' | 'bad', comment?: string, sessionId?: number) => {
+        const res = await fetch(`${BASE_URL}/feedback`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ runId, phase, rating, comment, sessionId })
+        });
+        if (!res.ok) throw new Error('Failed to submit feedback');
+        return res.json();
+    },
+
+    fetchAnalytics: async () => {
+        const res = await fetch(`${BASE_URL}/admin/analytics`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch analytics');
+        return res.json();
     }
 };

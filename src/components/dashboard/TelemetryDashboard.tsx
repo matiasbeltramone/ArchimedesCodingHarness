@@ -11,7 +11,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     const [data, setData] = useState<{ runs: RunData[]; events: EventData[] }>({ runs: [], events: [] });
     const [loading, setLoading] = useState(true);
     const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
-    const [activeTab, setActiveTab] = useState<'telemetry' | 'users' | 'sessions' | 'settings'>('telemetry');
+    const [activeTab, setActiveTab] = useState<'telemetry' | 'users' | 'sessions' | 'settings' | 'analytics'>('telemetry');
     const [users, setUsers] = useState<{ id: number; email: string; role: 'admin' | 'user'; created_at: string }[]>([]);
     const [usersLoading, setUsersLoading] = useState(false);
     const [userError, setUserError] = useState('');
@@ -21,6 +21,10 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     const [settingsLoading, setSettingsLoading] = useState(false);
     const [settingsSaveSuccess, setSettingsSaveSuccess] = useState(false);
     const [settingsError, setSettingsError] = useState('');
+    
+    // Analytics & Surveys State
+    const [analyticsData, setAnalyticsData] = useState<any>(null);
+    const [analyticsLoading, setAnalyticsLoading] = useState(true);
 
     const fetchTelemetry = async () => {
         setLoading(true);
@@ -56,6 +60,18 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
             console.error('Error fetching sessions:', err);
         } finally {
             setSessionsLoading(false);
+        }
+    };
+
+    const fetchAnalytics = async () => {
+        setAnalyticsLoading(true);
+        try {
+            const data = await api.fetchAnalytics();
+            setAnalyticsData(data);
+        } catch (err) {
+            console.error('Error fetching analytics:', err);
+        } finally {
+            setAnalyticsLoading(false);
         }
     };
 
@@ -103,6 +119,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         fetchUsers();
         fetchSessions();
         fetchSettings();
+        fetchAnalytics();
     }, []);
 
     // Calculate statistics
@@ -132,7 +149,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                 </div>
                 <div className="flex items-center gap-3">
                     <button
-                        onClick={activeTab === 'telemetry' ? fetchTelemetry : (activeTab === 'users' ? fetchUsers : (activeTab === 'sessions' ? fetchSessions : fetchSettings))}
+                        onClick={activeTab === 'telemetry' ? fetchTelemetry : (activeTab === 'users' ? fetchUsers : (activeTab === 'sessions' ? fetchSessions : (activeTab === 'analytics' ? fetchAnalytics : fetchSettings)))}
                         className="px-4 py-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5"
                     >
                         <span>🔄</span> {language === 'es' ? 'Actualizar' : 'Refresh'}
@@ -177,6 +194,16 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                     }`}
                 >
                     <span>💻</span> {language === 'es' ? 'Instancias Activas' : 'Active Instances'}
+                </button>
+                <button
+                    onClick={() => setActiveTab('analytics')}
+                    className={`pb-3 text-sm font-bold transition flex items-center gap-2 ${
+                        activeTab === 'analytics'
+                            ? 'text-indigo-400 border-b-2 border-indigo-500'
+                            : 'text-gray-400 hover:text-gray-200'
+                    }`}
+                >
+                    <span>📈</span> {language === 'es' ? 'Encuestas y Razonamiento' : 'Surveys & Analytics'}
                 </button>
                 <button
                     onClick={() => setActiveTab('settings')}
@@ -411,7 +438,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                         )}
                     </div>
                 </div>
-            ) : (
+            ) : activeTab === 'sessions' ? (
                 /* Active Sessions Tab */
                 <div className="flex-1 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl shadow-black/40">
                     <div className="p-4 border-b border-white/5 text-xs font-bold text-gray-300 bg-gray-950/20 flex justify-between items-center">
@@ -469,7 +496,216 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                         )}
                     </div>
                 </div>
-            )}
+            ) : activeTab === 'analytics' ? (
+                /* Analytics and Survey Feedback Tab */
+                <div className="flex-1 flex flex-col gap-6 overflow-y-auto pr-2">
+                    {analyticsLoading ? (
+                        <div className="flex items-center justify-center h-48 text-xs text-gray-400">
+                            <span className="animate-spin mr-2">🔄</span> Loading analytics data...
+                        </div>
+                    ) : !analyticsData ? (
+                        <div className="flex flex-col items-center justify-center h-48 text-xs text-gray-500 gap-2">
+                            <span>📭</span> {language === 'es' ? 'No hay datos de encuestas registrados.' : 'No survey analytics saved yet.'}
+                        </div>
+                    ) : (
+                        <>
+                            {/* Summary Cards */}
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div className="bg-gray-900/40 border border-white/5 p-5 rounded-2xl backdrop-blur-md flex flex-col gap-1 shadow-lg shadow-black/20">
+                                    <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">
+                                        {language === 'es' ? 'Procesos de Desarrollo Completados' : 'Completed Development Cycles'}
+                                    </span>
+                                    <span className="text-3xl font-black text-emerald-400">{analyticsData.completion.completed}</span>
+                                    <span className="text-[10px] text-gray-500 mt-1">
+                                        {language === 'es' ? 'Completaron la fase de desarrollo' : 'Successfully completed development phase'}
+                                    </span>
+                                </div>
+                                <div className="bg-gray-900/40 border border-white/5 p-5 rounded-2xl backdrop-blur-md flex flex-col gap-1 shadow-lg shadow-black/20">
+                                    <span className="text-[10px] text-rose-400 font-bold uppercase tracking-widest">
+                                        {language === 'es' ? 'Procesos Incompletos (Sin Desarrollo)' : 'Incomplete Cycles (No Development)'}
+                                    </span>
+                                    <span className="text-3xl font-black text-rose-400">{analyticsData.completion.incomplete}</span>
+                                    <span className="text-[10px] text-gray-500 mt-1">
+                                        {language === 'es' ? 'Analizaron contexto/features pero no desarrollaron' : 'Context or features analyzed but no development done'}
+                                    </span>
+                                </div>
+                                <div className="bg-gray-900/40 border border-white/5 p-5 rounded-2xl backdrop-blur-md flex flex-col gap-1 shadow-lg shadow-black/20">
+                                    <span className="text-[10px] text-amber-400 font-bold uppercase tracking-widest">
+                                        {language === 'es' ? 'Tasa de Satisfacción General' : 'Overall Satisfaction Rate'}
+                                    </span>
+                                    <span className="text-3xl font-black text-amber-400">
+                                        {(() => {
+                                            const total = analyticsData.ratings.reduce((acc: number, r: any) => acc + Number(r.count), 0);
+                                            const good = analyticsData.ratings.filter((r: any) => r.rating === 'good').reduce((acc: number, r: any) => acc + Number(r.count), 0);
+                                            return total > 0 ? `${Math.round((good / total) * 100)}%` : 'N/A';
+                                        })()}
+                                    </span>
+                                    <span className="text-[10px] text-gray-500 mt-1">
+                                        {language === 'es' ? 'Calificaciones buenas vs malas de encuestas' : 'Survey ratings good vs bad ratio'}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Section: Phase Feedback Details & Socrates Recommendations */}
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                {/* Phase Satisfaction Table */}
+                                <div className="bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl p-5 flex flex-col shadow-xl">
+                                    <h3 className="text-sm font-bold text-gray-200 mb-4 flex items-center gap-2">
+                                        <span>📊</span> {language === 'es' ? 'Calificación del Desempeño por Fase' : 'Performance Satisfaction by Phase'}
+                                    </h3>
+                                    <div className="overflow-x-auto flex-1">
+                                        <table className="w-full text-left text-xs border-collapse">
+                                            <thead>
+                                                <tr className="border-b border-white/10 text-gray-400">
+                                                    <th className="py-2.5 px-3">{language === 'es' ? 'Fase / Agente' : 'Phase / Agent'}</th>
+                                                    <th className="py-2.5 px-3 text-emerald-400">👍 {language === 'es' ? 'Bueno' : 'Good'}</th>
+                                                    <th className="py-2.5 px-3 text-rose-400">👎 {language === 'es' ? 'Malo' : 'Bad'}</th>
+                                                    <th className="py-2.5 px-3">{language === 'es' ? 'Aceptación' : 'Acceptance'}</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-white/5">
+                                                {['AgentCoach', 'AgentAnalyst', 'AgentDeveloper', 'AgentValidator', 'AgentReleaseManager', 'AgentSocrates'].map(phaseName => {
+                                                    const good = Number(analyticsData.ratings.find((r: any) => r.phase === phaseName && r.rating === 'good')?.count || 0);
+                                                    const bad = Number(analyticsData.ratings.find((r: any) => r.phase === phaseName && r.rating === 'bad')?.count || 0);
+                                                    const total = good + bad;
+                                                    const pct = total > 0 ? Math.round((good / total) * 100) : 0;
+                                                    const phaseLabel = phaseName === 'AgentSocrates' ? 'Socratic Insights (🦉)' : phaseName;
+
+                                                    return (
+                                                        <tr key={phaseName} className="hover:bg-white/[0.01] transition">
+                                                            <td className="py-2.5 px-3 font-semibold text-gray-300">{phaseLabel}</td>
+                                                            <td className="py-2.5 px-3 text-emerald-400 font-bold">{good}</td>
+                                                            <td className="py-2.5 px-3 text-rose-400 font-bold">{bad}</td>
+                                                            <td className="py-2.5 px-3">
+                                                                {total > 0 ? (
+                                                                    <div className="flex items-center gap-2">
+                                                                        <div className="w-16 bg-white/5 rounded-full h-1.5 overflow-hidden border border-white/5">
+                                                                            <div className="bg-emerald-500 h-1.5" style={{ width: `${pct}%` }}></div>
+                                                                        </div>
+                                                                        <span className="font-bold text-gray-200">{pct}%</span>
+                                                                    </div>
+                                                                ) : (
+                                                                    <span className="text-gray-500 italic">No ratings</span>
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                {/* Reasoning Process Stats */}
+                                <div className="bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl p-5 flex flex-col shadow-xl">
+                                    <h3 className="text-sm font-bold text-gray-200 mb-4 flex items-center gap-2">
+                                        <span>🧠</span> {language === 'es' ? 'Métricas de Razonamiento por Agente' : 'Reasoning Metrics by Agent'}
+                                    </h3>
+                                    <div className="overflow-x-auto flex-1">
+                                        <table className="w-full text-left text-xs border-collapse">
+                                            <thead>
+                                                <tr className="border-b border-white/10 text-gray-400">
+                                                    <th className="py-2.5 px-3">{language === 'es' ? 'Agente' : 'Agent'}</th>
+                                                    <th className="py-2.5 px-3">{language === 'es' ? 'Prom. Turnos' : 'Avg Turns'}</th>
+                                                    <th className="py-2.5 px-3">{language === 'es' ? 'Max Turnos' : 'Max Turns'}</th>
+                                                    <th className="py-2.5 px-3 text-rose-400">{language === 'es' ? 'Errores' : 'Errors'}</th>
+                                                    <th className="py-2.5 px-3">{language === 'es' ? 'Éxito' : 'Success'}</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-white/5">
+                                                {analyticsData.reasoningStats.map((stat: any) => {
+                                                    const successRate = stat.total_runs > 0 ? Math.round((stat.success_runs / stat.total_runs) * 100) : 0;
+                                                    return (
+                                                        <tr key={stat.agent_name} className="hover:bg-white/[0.01] transition">
+                                                            <td className="py-2.5 px-3 font-semibold text-gray-300">{stat.agent_name}</td>
+                                                            <td className="py-2.5 px-3 text-amber-400 font-bold">{stat.avg_turns.toFixed(1)}</td>
+                                                            <td className="py-2.5 px-3 text-gray-400">{stat.max_turns}</td>
+                                                            <td className="py-2.5 px-3 text-rose-400 font-medium">{stat.error_runs + stat.aborted_runs}</td>
+                                                            <td className="py-2.5 px-3 text-emerald-400 font-bold">{successRate}%</td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Section: Incomplete Cycles List */}
+                            <div className="bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl p-5 flex flex-col shadow-xl">
+                                <h3 className="text-sm font-bold text-gray-200 mb-4 flex items-center gap-2">
+                                    <span>⚠️</span> {language === 'es' ? 'Ciclos Incompletos Identificados' : 'Identified Incomplete Development Cycles'}
+                                </h3>
+                                <p className="text-xs text-gray-400 mb-3 leading-relaxed">
+                                    {language === 'es'
+                                        ? 'Los siguientes directorios y usuarios han iniciado la fase de análisis de arquitectura o feature, pero no completaron la fase de desarrollo (es decir, no se crearon ni validaron cambios de código exitosos en esa instancia).'
+                                        : 'The following directories and users started the architectural baseline or feature analysis phase, but never completed the developer phase (i.e. no successful code modifications were built and verified in that instance).'}
+                                </p>
+                                <div className="overflow-x-auto">
+                                    {analyticsData.incompleteDetails.length === 0 ? (
+                                        <div className="text-xs text-gray-500 italic p-3 text-center">{language === 'es' ? 'No se encontraron ciclos incompletos.' : 'No incomplete cycles found.'}</div>
+                                    ) : (
+                                        <table className="w-full text-left text-xs border-collapse">
+                                            <thead>
+                                                <tr className="border-b border-white/10 text-gray-400">
+                                                    <th className="py-2 px-3">{language === 'es' ? 'Usuario' : 'User'}</th>
+                                                    <th className="py-2 px-3">{language === 'es' ? 'Directorio Workspace' : 'Workspace Directory'}</th>
+                                                    <th className="py-2 px-3">{language === 'es' ? 'Última Actividad' : 'Last Activity'}</th>
+                                                    <th className="py-2 px-3">{language === 'es' ? 'Estado' : 'Status'}</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-white/5">
+                                                {analyticsData.incompleteDetails.map((inc: any) => (
+                                                    <tr key={inc.id} className="hover:bg-white/[0.01] transition">
+                                                        <td className="py-2.5 px-3 text-gray-300 font-semibold">{inc.email}</td>
+                                                        <td className="py-2.5 px-3 text-gray-400 font-mono select-all break-all">{inc.workspace_path}</td>
+                                                        <td className="py-2.5 px-3 text-gray-500">{new Date(inc.updated_at).toLocaleString()}</td>
+                                                        <td className="py-2.5 px-3">
+                                                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                                                                {language === 'es' ? 'INCOMPLETO' : 'INCOMPLETE'}
+                                                            </span>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Section: Recent Comments */}
+                            <div className="bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl p-5 flex flex-col shadow-xl">
+                                <h3 className="text-sm font-bold text-gray-200 mb-4 flex items-center gap-2">
+                                    <span>💬</span> {language === 'es' ? 'Comentarios Recientes de Encuestas' : 'Recent Survey Comments'}
+                                </h3>
+                                <div className="flex flex-col gap-3">
+                                    {analyticsData.comments.length === 0 ? (
+                                        <div className="text-xs text-gray-500 italic p-3 text-center">{language === 'es' ? 'No hay comentarios registrados.' : 'No comments submitted yet.'}</div>
+                                    ) : (
+                                        analyticsData.comments.map((comment: any, idx: number) => (
+                                            <div key={idx} className="p-3 bg-white/5 rounded-xl border border-white/5 flex flex-col gap-1.5 hover:bg-white/[0.02] transition">
+                                                <div className="flex justify-between items-center text-[10px]">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className={`px-1.5 py-0.5 rounded font-bold ${
+                                                            comment.rating === 'good' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                                        }`}>
+                                                            {comment.rating.toUpperCase()}
+                                                        </span>
+                                                        <span className="font-bold text-gray-300">{comment.phase === 'AgentSocrates' ? 'Socratic Insights' : comment.phase}</span>
+                                                        <span className="text-gray-500">by {comment.email}</span>
+                                                    </div>
+                                                    <span className="text-gray-500">{new Date(comment.created_at).toLocaleString()}</span>
+                                                </div>
+                                                <p className="text-xs text-gray-200 font-medium italic">"{comment.comment}"</p>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+                        </>
+                    )}
+                </div>
+            ) : null}
 
             {activeTab === 'settings' && (
                 <div className="flex-1 flex flex-col gap-6 overflow-hidden">

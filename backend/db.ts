@@ -112,6 +112,20 @@ export async function initDb() {
       ON CONFLICT (key) DO NOTHING;
     `);
 
+    // 7. Create phase feedback table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS phase_feedback (
+        id SERIAL PRIMARY KEY,
+        run_id INTEGER REFERENCES agent_runs(id) ON DELETE CASCADE,
+        session_id INTEGER REFERENCES dev_sessions(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        phase TEXT NOT NULL,
+        rating TEXT NOT NULL CHECK (rating IN ('good', 'bad')),
+        comment TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
     dbInitialized = true;
     console.log('[PostgreSQL] Database initialized and multi-tenant tables verified.');
   } catch (err: any) {
@@ -367,4 +381,157 @@ export async function getCorporateRules(): Promise<string> {
 - **Sustainability**: Evaluate the architectural impact (such as calculating the carbon footprint) according to European regulations.
 - **Deployment**: All projects must be prepared for containers or isolated environments.
   `;
+}
+
+export async function savePhaseFeedback(feedback: {
+  run_id?: number;
+  session_id?: number;
+  user_id: number;
+  phase: string;
+  rating: 'good' | 'bad';
+  comment?: string;
+}) {
+  await initDb();
+  try {
+    // If run_id is provided, try to find session_id from agent_runs if not already provided
+    let sessionId = feedback.session_id;
+    if (feedback.run_id && !sessionId) {
+      const runRes = await pool.query('SELECT session_id FROM agent_runs WHERE id = $1', [feedback.run_id]);
+      if (runRes.rows.length > 0) {
+        sessionId = runRes.rows[0].session_id;
+      }
+    }
+
+    // Upsert feedback if it already exists for the same run_id / user_id
+    if (feedback.run_id) {
+      const existRes = await pool.query(
+        'SELECT id FROM phase_feedback WHERE run_id = $1 AND user_id = $2',
+        [feedback.run_id, feedback.user_id]
+      );
+      if (existRes.rows.length > 0) {
+        await pool.query(
+          `UPDATE phase_feedback
+           SET rating = $1, comment = $2, created_at = CURRENT_TIMESTAMP
+           WHERE id = $3`,
+          [feedback.rating, feedback.comment || null, existRes.rows[0].id]
+        );
+        return existRes.rows[0].id;
+      }
+    }
+
+    const res = await pool.query(
+      `INSERT INTO phase_feedback (run_id, session_id, user_id, phase, rating, comment)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id`,
+      [feedback.run_id || null, sessionId || null, feedback.user_id, feedback.phase, feedback.rating, feedback.comment || null]
+    );
+    return res.rows[0].id;
+  } catch (err: any) {
+    console.error('[PostgreSQL] Error saving phase feedback:', err.message);
+    throw err;
+  }
+}
+
+export async function getFeedbackForRun(runId: number, userId: number) {
+  await initDb();
+  try {
+    const res = await pool.query(
+      'SELECT rating, comment FROM phase_feedback WHERE run_id = $1 AND user_id = $2',
+      [runId, userId]
+    );
+    return res.rows.length > 0 ? res.rows[0] : null;
+  } catch (err: any) {
+    console.error('[PostgreSQL] Error fetching feedback for run:', err.message);
+    return null;
+  }
+}
+
+export async function getAnalyticsData() {
+  await initDb();
+  try {
+    // 1. Ratings count per phase/agent
+    const ratingsRes = await pool.query(`
+      SELECT phase, rating, COUNT(*) as count
+      FROM phase_feedback
+      GROUP BY phase, rating
+    `);
+
+    // 2. Recent comments
+    const commentsRes = await pool.query(`
+      SELECT f.phase, f.rating, f.comment, f.created_at, u.email
+      FROM phase_feedback f
+      JOIN users u ON f.user_id = u.id
+      WHERE f.comment IS NOT NULL AND f.comment <> ''
+      ORDER BY f.created_at DESC
+      LIMIT 20
+    `);
+
+    // 3. Development process completion ("complete" vs "incomplete" based on COACH/ANALYST run but no successful DEVELOPER)
+    const sessionCompletionRes = await pool.query(`
+      WITH session_phases AS (
+        SELECT
+          session_id,
+          COUNT(CASE WHEN agent_name IN ('AgentCoach', 'AgentAnalyst') THEN 1 END) as prep_runs,
+          COUNT(CASE WHEN agent_name = 'AgentDeveloper' AND status = 'success' THEN 1 END) as dev_success_runs
+        FROM agent_runs
+        WHERE session_id IS NOT NULL
+        GROUP BY session_id
+      )
+      SELECT
+        COALESCE(COUNT(CASE WHEN prep_runs > 0 AND dev_success_runs = 0 THEN 1 END), 0)::int as incomplete,
+        COALESCE(COUNT(CASE WHEN dev_success_runs > 0 THEN 1 END), 0)::int as completed
+      FROM session_phases
+    `);
+
+    // 4. Details of incomplete workspaces
+    const incompleteDetailsRes = await pool.query(`
+      WITH session_phases AS (
+        SELECT
+          session_id,
+          COUNT(CASE WHEN agent_name IN ('AgentCoach', 'AgentAnalyst') THEN 1 END) as prep_runs,
+          COUNT(CASE WHEN agent_name = 'AgentDeveloper' AND status = 'success' THEN 1 END) as dev_success_runs
+        FROM agent_runs
+        WHERE session_id IS NOT NULL
+        GROUP BY session_id
+      )
+      SELECT
+        ds.id,
+        ds.workspace_path,
+        u.email,
+        ds.updated_at
+      FROM session_phases sp
+      JOIN dev_sessions ds ON sp.session_id = ds.id
+      JOIN users u ON ds.user_id = u.id
+      WHERE sp.prep_runs > 0 AND sp.dev_success_runs = 0
+      ORDER BY ds.updated_at DESC
+      LIMIT 20
+    `);
+
+    // 5. Agent reasoning performance stats
+    const reasoningStatsRes = await pool.query(`
+      SELECT
+        agent_name,
+        COALESCE(AVG(turns_count), 0)::float as avg_turns,
+        COALESCE(MAX(turns_count), 0)::int as max_turns,
+        COALESCE(MIN(turns_count), 0)::int as min_turns,
+        COUNT(CASE WHEN status = 'error' THEN 1 END)::int as error_runs,
+        COUNT(CASE WHEN status = 'aborted' THEN 1 END)::int as aborted_runs,
+        COUNT(CASE WHEN status = 'success' THEN 1 END)::int as success_runs,
+        COUNT(*)::int as total_runs
+      FROM agent_runs
+      GROUP BY agent_name
+      ORDER BY total_runs DESC
+    `);
+
+    return {
+      ratings: ratingsRes.rows,
+      comments: commentsRes.rows,
+      completion: sessionCompletionRes.rows[0] || { incomplete: 0, completed: 0 },
+      incompleteDetails: incompleteDetailsRes.rows,
+      reasoningStats: reasoningStatsRes.rows
+    };
+  } catch (err: any) {
+    console.error('[PostgreSQL] Error fetching analytics data:', err.message);
+    throw err;
+  }
 }

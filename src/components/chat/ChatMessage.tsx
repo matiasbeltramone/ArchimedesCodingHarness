@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import LearningCapsule from './LearningCapsule';
 import LearningInsightsCard from './LearningInsightsCard';
+import { api } from '../../services/api';
 
 interface Props {
     log: any;
@@ -11,6 +12,11 @@ interface Props {
 
 export default function ChatMessage({ log, translations, language }: Props) {
     const isUser = log.type === 'user' || log.agent === 'Tú' || log.agent === 'You';
+    const [rating, setRating] = useState<'good' | 'bad' | null>(log.feedback?.rating || null);
+    const [comment, setComment] = useState<string>(log.feedback?.comment || '');
+    const [isSubmitted, setIsSubmitted] = useState<boolean>(!!log.feedback);
+    const [commentInput, setCommentInput] = useState<string>('');
+    const [showCommentForm, setShowCommentForm] = useState<boolean>(false);
 
     if (log.agent === 'AgentSocrates') return <LearningCapsule log={log} translations={translations} language={language} />;
 
@@ -92,6 +98,87 @@ export default function ChatMessage({ log, translations, language }: Props) {
                 {insights && insights.length > 0 && (
                     <div className="mt-4 pt-4 border-t border-white/10">
                         <LearningInsightsCard insights={insights} />
+                    </div>
+                )}
+
+                {/* Survey Feedback Section */}
+                {log.runId && log.type === 'response' && (
+                    <div className="mt-4 pt-3 border-t border-white/10 flex flex-col gap-2">
+                        <div className="flex items-center justify-between text-[11px] text-gray-400">
+                            <span>{language === 'es' ? '¿Cómo calificarías el desempeño de esta fase?' : 'How would you rate the performance of this phase?'}</span>
+                            {isSubmitted && (
+                                <span className="text-emerald-400 font-bold flex items-center gap-1">
+                                    ✓ {language === 'es' ? 'Feedback guardado' : 'Feedback saved'}
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <button
+                                onClick={async () => {
+                                    setRating('good');
+                                    setIsSubmitted(true);
+                                    setShowCommentForm(true);
+                                    await api.submitFeedback(log.runId, log.agent, 'good', comment);
+                                }}
+                                className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold transition flex items-center gap-1.5 ${
+                                    rating === 'good'
+                                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+                                    : 'bg-white/5 border-white/10 hover:bg-white/10 text-gray-300'
+                                }`}
+                            >
+                                👍 {language === 'es' ? 'Bueno' : 'Good'}
+                            </button>
+                            <button
+                                onClick={async () => {
+                                    setRating('bad');
+                                    setIsSubmitted(true);
+                                    setShowCommentForm(true);
+                                    await api.submitFeedback(log.runId, log.agent, 'bad', comment);
+                                }}
+                                className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold transition flex items-center gap-1.5 ${
+                                    rating === 'bad'
+                                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-400'
+                                    : 'bg-white/5 border-white/10 hover:bg-white/10 text-gray-300'
+                                }`}
+                            >
+                                👎 {language === 'es' ? 'Malo' : 'Bad'}
+                            </button>
+                        </div>
+                        {showCommentForm && (
+                            <form onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (!rating) return;
+                                await api.submitFeedback(log.runId, log.agent, rating, commentInput);
+                                setComment(commentInput);
+                                setCommentInput('');
+                                setShowCommentForm(false);
+                            }} className="flex items-center gap-2 mt-1">
+                                <input
+                                    type="text"
+                                    placeholder={language === 'es' ? 'Comentario o sugerencia (opcional)' : 'Comment or suggestion (optional)'}
+                                    value={commentInput}
+                                    onChange={(e) => setCommentInput(e.target.value)}
+                                    className="flex-1 px-3 py-1 bg-black/40 border border-white/10 rounded-lg text-[11px] text-gray-200 focus:outline-none focus:border-indigo-500 transition"
+                                />
+                                <button type="submit" className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg text-[11px] transition">
+                                    {language === 'es' ? 'Enviar' : 'Send'}
+                                </button>
+                            </form>
+                        )}
+                        {comment && !showCommentForm && (
+                            <div className="mt-1 text-[11px] text-gray-400 bg-white/5 border border-white/5 rounded-lg p-2 font-medium italic flex justify-between items-center">
+                                <span>"{comment}"</span>
+                                <button 
+                                    onClick={() => {
+                                        setCommentInput(comment);
+                                        setShowCommentForm(true);
+                                    }} 
+                                    className="text-[10px] text-indigo-400 hover:underline ml-2"
+                                >
+                                    {language === 'es' ? 'Editar' : 'Edit'}
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>

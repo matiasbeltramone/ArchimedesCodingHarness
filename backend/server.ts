@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { initDb, getTelemetryData, pool, getSystemSetting, setSystemSetting } from './db.ts';
+import { initDb, getTelemetryData, pool, getSystemSetting, setSystemSetting, savePhaseFeedback, getFeedbackForRun, getAnalyticsData } from './db.ts';
 import { SessionService } from './src/services/session.service.ts';
 import { PhaseHandlers, runLearningMode } from './src/orchestrator/phase.runner.ts';
 import { clearUpdatesQueue, emitStatus, pendingResolvers } from './events.ts';
@@ -48,6 +48,49 @@ app.get('/telemetry', requireAuth, requireAdmin, async (req: AuthRequest, res) =
     const isAdmin = req.user?.role === 'admin';
     const data = await getTelemetryData(req.user!.userId, isAdmin);
     res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Feedback & Surveys
+app.post('/feedback', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { runId, sessionId, phase, rating, comment } = req.body;
+    if (!phase || !rating) {
+      return res.status(400).json({ error: 'Phase and Rating are required' });
+    }
+    if (rating !== 'good' && rating !== 'bad') {
+      return res.status(400).json({ error: 'Rating must be either good or bad' });
+    }
+    const feedbackId = await savePhaseFeedback({
+      run_id: runId ? Number(runId) : undefined,
+      session_id: sessionId ? Number(sessionId) : undefined,
+      user_id: req.user!.userId,
+      phase,
+      rating,
+      comment
+    });
+    res.json({ success: true, feedbackId });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/feedback/run/:runId', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const runId = Number(req.params.runId);
+    const feedback = await getFeedbackForRun(runId, req.user!.userId);
+    res.json({ feedback });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/admin/analytics', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const analytics = await getAnalyticsData();
+    res.json(analytics);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -187,6 +230,16 @@ app.get('/sessions/:id/history', requireAuth, async (req: AuthRequest, res) => {
     `, [runIds]);
 
     const events = eventsRes.rows;
+    
+    // Fetch user feedback to map to the runs
+    const feedbackRes = await pool.query(`
+      SELECT run_id, rating, comment FROM phase_feedback WHERE user_id = $1
+    `, [req.user!.userId]);
+    const feedbackMap = new Map();
+    for (const f of feedbackRes.rows) {
+      if (f.run_id) feedbackMap.set(f.run_id, { rating: f.rating, comment: f.comment });
+    }
+
     const historyLogs: any[] = [];
 
     for (const run of runs) {
@@ -216,10 +269,12 @@ app.get('/sessions/:id/history', requireAuth, async (req: AuthRequest, res) => {
 
       if (run.response) {
         historyLogs.push({
+          runId: run.id,
           agent: run.agent_name,
           message: run.response,
           type: 'response',
-          created_at: run.created_at
+          created_at: run.created_at,
+          feedback: feedbackMap.get(run.id) || null
         });
       }
     }
