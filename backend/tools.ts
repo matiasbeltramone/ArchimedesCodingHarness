@@ -139,10 +139,10 @@ function generateUnifiedDiff(oldContent: string, newContent: string): string {
 
 export const escribirArchivoTool = new FunctionTool({
   name: 'escribirArchivoWorkspace',
-  description: 'Writes contents or code to a file in the workspace.',
+  description: 'Writes contents or code to a file in the workspace. WARNING: This tool OVERWRITES the file entirely. It does NOT perform partial edits or merging. You must always provide the complete file content, retaining all unmodified existing code.',
   parameters: z.object({
     nombreArchivo: z.string().describe('File name or relative path (e.g. main.py or src/App.tsx)'),
-    contenido: z.string().describe('Exact text contents to write.'),
+    contenido: z.string().describe('The complete and exact text contents to write to the file. Must contain the entire file, not just modifications or placeholders, as this tool overwrites the entire file.'),
   }),
   execute: async ({ nombreArchivo, contenido }) => {
     const actionId = `write_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
@@ -171,6 +171,7 @@ export const escribirArchivoTool = new FunctionTool({
     });
 
     if (!approved) {
+      setShouldAbortExecution(true);
       emitStatus('System', `Write rejected by user for file: ${nombreArchivo}`, 'warning');
       return `Error: The user rejected file writing for ${nombreArchivo}`;
     }
@@ -402,6 +403,7 @@ export const borrarArchivoTool = new FunctionTool({
     });
 
     if (!approved) {
+      setShouldAbortExecution(true);
       emitStatus('System', `Delete rejected by user for file: ${nombreArchivo}`, 'warning');
       return `Error: The user rejected the deletion of the file: ${nombreArchivo}`;
     }
@@ -444,6 +446,7 @@ export const ejecutarComandoTool = new FunctionTool({
     });
 
     if (!approved) {
+      setShouldAbortExecution(true);
       emitStatus('System', `Command rejected by user: ${comando}`, 'warning');
       return `Error: The user rejected execution of command: ${comando}`;
     }

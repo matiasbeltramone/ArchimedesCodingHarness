@@ -1,6 +1,6 @@
 export const translations = {
     es: {
-        title: '🌌 Antigravity Multi-Agent Coach',
+        title: '🌌 Archimedes Coding Coach',
         learningMode: 'Modo Aprendizaje',
         connected: 'Conectado a Gemma 4',
         activePhase: 'Fase Activa',
@@ -64,7 +64,7 @@ export const translations = {
         you: 'Tú'
     },
     en: {
-        title: '🌌 Antigravity Multi-Agent Coach',
+        title: '🌌 Archimedes Coding Coach',
         learningMode: 'Learning Mode',
         connected: 'Connected to Gemma 4',
         activePhase: 'Active Phase',
