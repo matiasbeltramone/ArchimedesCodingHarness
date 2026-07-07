@@ -230,6 +230,6 @@ export async function ejecutarAgente(
     }
 
     finishTrackingRun();
-    emitStatus(agent.name, finalResponse, 'response');
+    emitStatus(agent.name, finalResponse, 'response', { runId });
     return finalResponse;
 }

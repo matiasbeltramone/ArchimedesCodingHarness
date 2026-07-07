@@ -36,7 +36,7 @@ export const PhaseHandlers: Record<string, PhaseHandler> = {
             });
             
             // Emit the response event so the UI displays it
-            emitStatus('AgentCoach', cachedAnalysis, 'response');
+            emitStatus('AgentCoach', cachedAnalysis, 'response', { runId });
             
             return { current_phase: 'ANALYST' };
         }
