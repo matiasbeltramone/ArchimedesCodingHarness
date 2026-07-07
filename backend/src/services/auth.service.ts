@@ -7,7 +7,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'tu_secreto_super_seguro_para_dev';
 
 export class AuthService {
     /**
-     * Registra un nuevo usuario y retorna su información básica junto con un token.
+     * Registers a new user and returns their basic information along with a token.
      */
     static async register(email: string, passwordRaw: string) {
         const hash = await bcrypt.hash(passwordRaw, 10);
@@ -27,29 +27,29 @@ export class AuthService {
 
             return { user, token };
         } catch (error: any) {
-            // 23505 es el código de error de Postgres para violación de restricción única (Unique Constraint)
+            // 23505 is the Postgres error code for unique constraint violation
             if (error.code === '23505') {
-                throw new Error('El correo ya está registrado');
+                throw new Error('Email is already registered');
             }
             throw error;
         }
     }
 
     /**
-     * Valida las credenciales y retorna un token si son correctas.
+     * Validates credentials and returns a token if correct.
      */
     static async login(email: string, passwordRaw: string) {
         const res = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
 
         if (res.rows.length === 0) {
-            throw new Error('Credenciales inválidas');
+            throw new Error('Invalid credentials');
         }
 
         const user = res.rows[0];
         const isValid = await bcrypt.compare(passwordRaw, user.password_hash);
 
         if (!isValid) {
-            throw new Error('Credenciales inválidas');
+            throw new Error('Invalid credentials');
         }
 
         const token = sign(
@@ -65,13 +65,13 @@ export class AuthService {
     }
 
     /**
-     * Verifica la validez de un token JWT.
+     * Verifies the validity of a JWT token.
      */
     static verifyToken(token: string) {
         try {
             return verify(token, JWT_SECRET) as { userId: number; email: string; role: string };
         } catch (error) {
-            throw new Error('Token inválido o expirado');
+            throw new Error('Invalid or expired token');
         }
     }
 }

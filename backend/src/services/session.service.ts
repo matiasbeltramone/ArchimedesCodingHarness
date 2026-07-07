@@ -2,8 +2,8 @@ import { loadSession, saveSession, DevSession, loadSessionById, loadLatestSessio
 
 export class SessionService {
     /**
-     * Obtiene la sesión actual del usuario en un workspace específico.
-     * Si no existe o no se encuentra por id, inicializa una sesión por defecto vinculada al userId.
+     * Gets the current session for the user in a specific workspace.
+     * If it does not exist or is not found by ID, initializes a default session linked to the userId.
      */
     static async getOrCreateSession(
         userId: number,
@@ -26,7 +26,7 @@ export class SessionService {
     }
 
     /**
-     * Crea explícitamente una nueva sesión/conversación.
+     * Explicitly creates a new session/conversation.
      */
     static async createNewSession(
         userId: number,
@@ -49,7 +49,7 @@ export class SessionService {
     }
 
     /**
-     * Actualiza propiedades de la sesión para un usuario específico.
+     * Updates session properties for a specific user.
      */
     static async updateSession(
         userId: number,
@@ -57,14 +57,14 @@ export class SessionService {
         updates: Partial<DevSession>,
         sessionId?: number
     ): Promise<DevSession> {
-        // Primero obtenemos la sesión existente
+        // First get the existing session
         const current = await this.getOrCreateSession(userId, workspacePath, 'es', sessionId || updates.id);
 
-        // Fusionamos con los cambios
+        // Merge with the updates
         const updatedSession: DevSession = {
             ...current,
             ...updates,
-            user_id: userId, // Aseguramos que la integridad se mantenga
+            user_id: userId, // Ensure integrity is maintained
             workspace_path: workspacePath
         };
 
@@ -73,7 +73,7 @@ export class SessionService {
     }
 
     /**
-     * Helpers específicos para acciones comunes
+     * Specific helpers for common actions
      */
     static async setLearningMode(userId: number, workspacePath: string, active: boolean, sessionId?: number): Promise<DevSession> {
         return this.updateSession(userId, workspacePath, { learning_mode: active }, sessionId);

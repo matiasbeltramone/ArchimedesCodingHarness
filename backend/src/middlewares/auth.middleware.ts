@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '../services/auth.service.js';
 
-// Extendemos el Request de Express para inyectar el userId y el rol
+// Extend Express Request to inject userId and role
 export interface AuthRequest extends Request {
     user?: { userId: number; email: string; role: string };
 }
@@ -9,25 +9,25 @@ export interface AuthRequest extends Request {
 export function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ error: 'Token no proporcionado' });
+        return res.status(401).json({ error: 'Token not provided' });
     }
 
     const token = authHeader.split(' ')[1];
     try {
         const decoded = AuthService.verifyToken(token);
-        req.user = decoded; // Inyectamos el usuario en la petición
+        req.user = decoded; // Inject user into the request
         next();
     } catch (error) {
-        return res.status(403).json({ error: 'Token inválido o expirado' });
+        return res.status(403).json({ error: 'Invalid or expired token' });
     }
 }
 
 export function requireAdmin(req: AuthRequest, res: Response, next: NextFunction) {
     if (!req.user) {
-        return res.status(401).json({ error: 'Usuario no autenticado' });
+        return res.status(401).json({ error: 'User not authenticated' });
     }
     if (req.user.role !== 'admin') {
-        return res.status(403).json({ error: 'Acceso denegado: Se requiere rol de administrador' });
+        return res.status(403).json({ error: 'Access denied: Administrator role required' });
     }
     next();
 }

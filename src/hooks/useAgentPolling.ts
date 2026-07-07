@@ -19,7 +19,7 @@ export function useAgentPolling() {
     const [activeAgent, setActiveAgent] = useState<string | null>(null);
     const [currentPhase, setCurrentPhase] = useState<Phase>('COACH');
 
-    // Polling de eventos
+    // Event polling
     useEffect(() => {
         const interval = setInterval(async () => {
             try {
@@ -39,7 +39,7 @@ export function useAgentPolling() {
                     }
                 }
             } catch (error) {
-                // Fallo silencioso para no spammar la consola en caso de micro-cortes
+                // Silent fail to avoid spamming the console in case of micro-cuts
             }
         }, 1000);
 

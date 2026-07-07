@@ -15,11 +15,11 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
-// Helper para nombres
+// Helper for names
 const getOrchestratorName = (lang: string) => lang === 'es' ? 'Orquestador' : 'Orchestrator';
 
 // ==========================================
-// AUTH ROUTES (PÚBLICAS)
+// AUTH ROUTES (PUBLIC)
 // ==========================================
 app.post('/auth/register', async (req, res) => {
   try {
@@ -36,7 +36,7 @@ app.post('/auth/login', async (req, res) => {
 });
 
 // ==========================================
-// API ROUTES (PROTEGIDAS)
+// API ROUTES (PROTECTED)
 // ==========================================
 
 app.get('/events', requireAuth, (req, res) => {
@@ -80,13 +80,13 @@ app.post('/admin/users/role', requireAuth, requireAdmin, async (req: AuthRequest
   try {
     const { userId, role } = req.body;
     if (!userId || !role) {
-      return res.status(400).json({ error: 'Faltan parámetros' });
+      return res.status(400).json({ error: 'Missing parameters' });
     }
     if (role !== 'admin' && role !== 'user') {
-      return res.status(400).json({ error: 'Rol inválido' });
+      return res.status(400).json({ error: 'Invalid role' });
     }
     if (Number(userId) === req.user!.userId) {
-      return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
+      return res.status(400).json({ error: 'You cannot change your own role' });
     }
     await pool.query('UPDATE users SET role = $1 WHERE id = $2', [role, userId]);
     res.json({ success: true });

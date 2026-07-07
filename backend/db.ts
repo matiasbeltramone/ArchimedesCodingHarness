@@ -1,7 +1,7 @@
 import pkg from 'pg';
 const { Pool } = pkg;
 
-// Exportamos el pool para que AuthService pueda utilizar la misma conexión
+// Export the pool so that AuthService can use the same connection
 export const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: parseInt(process.env.DB_PORT || '5432'),
@@ -15,7 +15,7 @@ let dbInitialized = false;
 export async function initDb() {
   if (dbInitialized) return;
   try {
-    // 1. Crear tabla de usuarios
+    // 1. Create users table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -25,21 +25,21 @@ export async function initDb() {
       );
     `);
 
-    // Añadir columna de rol si no existe
+    // Add role column if it does not exist
     await pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'user';
     `);
 
-    // Asignar rol de admin a usuarios con 'admin' en su email
+    // Assign admin role to users with 'admin' in their email
     await pool.query(`
       UPDATE users SET role = 'admin' WHERE email LIKE '%admin%';
     `);
 
-    // NOTA: Eliminamos la tabla anterior porque la llave primaria (workspace_path) ya no es válida.
-    // Ahora necesitamos una llave primaria (id) y una llave única compuesta (user_id + workspace_path).
+    // NOTE: We drop the previous table because the primary key (workspace_path) is no longer valid.
+    // Now we need a primary key (id) and a composite unique key (user_id + workspace_path).
     await pool.query(`DROP TABLE IF EXISTS dev_sessions CASCADE;`);
 
-    // 2. Crear tabla de sesiones (Multi-Tenant)
+    // 2. Create sessions table (Multi-Tenant)
     await pool.query(`
       CREATE TABLE dev_sessions (
         id SERIAL PRIMARY KEY,
@@ -55,7 +55,7 @@ export async function initDb() {
       );
     `);
 
-    // 3. Crear tabla de ejecuciones de agentes (ahora vinculada al usuario y sesión)
+    // 3. Create agent runs table (now linked to the user and session)
     await pool.query(`DROP TABLE IF EXISTS agent_runs CASCADE;`);
     await pool.query(`
       CREATE TABLE agent_runs (
@@ -72,7 +72,7 @@ export async function initDb() {
       );
     `);
 
-    // 4. Crear tabla de eventos
+    // 4. Create events table
     await pool.query(`DROP TABLE IF EXISTS agent_events CASCADE;`);
     await pool.query(`
       CREATE TABLE agent_events (
@@ -242,7 +242,7 @@ export async function loadLatestSession(userId: number, workspacePath?: string):
 }
 
 // ==========================================
-// TELEMETRY HELPERS (Ahora con User ID)
+// TELEMETRY HELPERS (Now with User ID)
 // ==========================================
 
 export async function createAgentRun(run: { user_id: number; workspace_path: string; agent_name: string; prompt: string; session_id?: number }): Promise<number> {
@@ -307,7 +307,7 @@ export async function getTelemetryData(userId: number, isAdmin: boolean = false)
       return { runs: [], events: [] };
     }
 
-    // Extraemos los IDs de esas ejecuciones para buscar sus eventos anidados
+    // Extract the IDs of those runs to fetch their nested events
     const runIds = runsRes.rows.map(r => r.id);
     const eventsRes = await pool.query(`
       SELECT id, run_id, event_type, message, meta, created_at
@@ -328,10 +328,10 @@ export async function getTelemetryData(userId: number, isAdmin: boolean = false)
 
 export async function getCorporateRules(): Promise<string> {
   return `
-- **Well-lit path Frontend**: Se prioriza Astro, React y TypeScript para interfaces de usuario.
-- **Well-lit path Backend**: Node.js u Go son los estándares de la compañía. No usar frameworks obsoletos.
-- **Seguridad**: Nunca debe haber claves API, tokens o contraseñas hardcodeadas en el código fuente.
-- **Sostenibilidad**: Se debe evaluar el impacto de la arquitectura (como calcular el carbon footprint) según las regulaciones europeas.
-- **Despliegue**: Todo proyecto debe estar preparado para contenedores o entornos aislados.
+- **Well-lit path Frontend**: Astro, React, and TypeScript are prioritized for user interfaces.
+- **Well-lit path Backend**: Node.js and Go are company standards. Do not use obsolete frameworks.
+- **Security**: There must never be hardcoded API keys, tokens, or passwords in the source code.
+- **Sustainability**: Evaluate the architectural impact (such as calculating the carbon footprint) according to European regulations.
+- **Deployment**: All projects must be prepared for containers or isolated environments.
   `;
 }

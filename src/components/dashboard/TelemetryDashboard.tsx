@@ -71,7 +71,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         fetchSessions();
     }, []);
 
-    // Calcular estadísticas
+    // Calculate statistics
     const totalRuns = data.runs.length;
     const successRuns = data.runs.filter(r => r.status === 'success').length;
     const abortedRuns = data.runs.filter(r => r.status === 'aborted').length;

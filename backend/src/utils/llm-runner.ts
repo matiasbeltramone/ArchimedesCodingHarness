@@ -70,7 +70,7 @@ export async function ejecutarAgente(
 
     emitStatus(orchestrator, initMsg, 'action');
 
-    // Ahora usamos workspacePath inyectado, no el global
+    // Now we use the injected workspacePath, not the global one
     const runId = await createAgentRun({
         user_id: userId,
         workspace_path: workspacePath,

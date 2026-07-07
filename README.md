@@ -2,24 +2,30 @@
 
 This is a modern, interactive dashboard to manage and interact with the multi-agent workflow powered by **google-adk** and **Gemma 4**.
 
-## Architecture
+---
+
+## 🏗️ Architecture
 
 * **Frontend**: React, TypeScript, Tailwind CSS, Vite.
-* **Backend**: Node.js/TypeScript server configured with modular files under `backend/` (`events.ts`, `llm.ts`, `tools.ts`, `agents.ts`, `server.ts`) and booted from the entrypoint [multi_agent.ts](file:///Users/nicolas/Code/gemma_sdk_ag/multi_agent.ts).
-* **Agents**: A collaborative team of specialized agents led by `AgentCoach` (featuring `AgentGitFlowManager`, `AgentAnalyst`, `AgentDeveloper`, `AgentCodeReviewer`, `AgentValidator`, and `AgentReleaseManager`) working in an interactive stateful lifecycle to resolve requirements, check code quality, version the solution, and handle Git branching and commits.
+* **Backend**: Node.js/TypeScript server configured with modular files under `backend/` (`events.ts`, `llm.ts`, `tools.ts`, `agents.ts`, `server.ts`, `db.ts`) and booted from the entrypoint [multi_agent.ts](file:///Users/nicolas/Code/gemma_sdk_ag/multi_agent.ts).
+* **Database**: PostgreSQL storing user data, sessions, agent execution logs, and detailed reasoning trace events.
+* **Agents**: A collaborative team of specialized agents led by `AgentCoach` (featuring `AgentGitFlowManager`, `AgentAnalyst`, `AgentDeveloper`, `AgentCodeReviewer`, `AgentValidator`, `AgentReleaseManager`, and `AgentSocrates`) working in an interactive stateful lifecycle to resolve requirements, check code quality, version the solution, and handle Git flows.
 
 ---
 
-## Key Features
+## ✨ Key Features & Updates
 
-1. **Interactive Git-Style Diff Viewer**: Proposed code modifications are rendered inside a premium code viewer highlighting additions (green), deletions (red), and boundary headers, alongside line-change counters.
-2. **Individual File Approvals**: Each file write/delete and shell command execution requires a confirmation prompt in the user interface.
-3. **Compilation Verification Loop**: The developer agent automatically compiles code using project scripts (like `npm run build` or `npx tsc --noEmit`) to verify correctness. In case of errors, it enters a correction loop to solve type errors.
-4. **Context Telemetry & Session Dashboard**: Real-time tracking of agent actions, elapsed time, session history, and admin-only user monitoring tools.
+1. **Multi-Tenant User Management**: Integrated secure login/register flows (via `AuthService` using JWT tokens and bcrypt password hashes) supporting distinct `user` and `admin` roles.
+2. **Interactive Git-Style Diff Viewer**: Proposed code modifications are rendered inside a premium code viewer highlighting additions (green), deletions (red), and boundary headers, alongside line-change counters.
+3. **Session Switcher & History**: Users can switch between past development cycles. Chat history displays previous prompts, thoughts, tool invocations, and agent responses persisted directly in PostgreSQL.
+4. **Telemetry & Admin Control Panel**: An administrative dashboard for monitoring all agent execution runs, viewing reasoning thoughts and tool payload outputs, managing user roles, and viewing active development instances.
+5. **Compilation Verification Loop**: The developer agent automatically compiles code using project scripts (like `npm run build` or `npx tsc --noEmit`) to verify correctness. In case of errors, it enters a correction loop to solve type errors.
+6. **Loop Detection & Safety**: Refined backend loop checks in `llm-runner.ts` that automatically catch repeating tool patterns (lengths 1 to 3) or turn limits to halt execution and avoid token drain.
+7. **Clean English Source Code**: The entire source code comments, variables, error logs, and API notifications are unified in English.
 
 ---
 
-## Prerequisites and Installation
+## ⚙️ Prerequisites and Installation
 
 ### 1. Install Dependencies
 Install the required npm packages:
@@ -27,9 +33,12 @@ Install the required npm packages:
 npm install
 ```
 
+### 2. Database Configuration
+Ensure a PostgreSQL database is running with the credentials specified in `backend/db.ts` (or override via environment variables `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+
 ---
 
-## Running the Project
+## 🚀 Running the Project
 
 You can run the frontend and backend together or separately:
 
@@ -55,18 +64,5 @@ npm run dev:all
 
 ---
 
-## How It Works
-Open the frontend application in your browser. You will be presented with an interactive chat interface where you can see the agents live:
-1. **AgentCoach** parses package files, folder hierarchy, and solution contexts to feed other agents with instant setup data.
-2. **AgentGitFlowManager** checks out a feature branch from development and prepares conventional commit environments.
-3. **AgentAnalyst** gathers requirements and produces technical specifications, explicitly outlining files targeted for modification.
-4. **AgentDeveloper** implements code, evaluates dependencies, runs compilation loops to guarantee build-ability, and requests user approval for edits.
-5. **AgentCodeReviewer** audits the code structure, style rules, and runs quality checks (linters).
-6. **AgentValidator** validates the implementation using test suites and execution logs.
-7. **AgentReleaseManager** increments the solution's semantic versioning, modifying package configurations and logging to `CHANGELOG.md`.
-8. **AgentGitFlowManager** commits the changes and orchestrates the merging processes.
-
----
-
-## 📖 Detailed Guides
-* For a comprehensive blueprint on running the harness with **Gemma 4** via **LM Studio** and adding custom skills, see the [Antigravity Multi-Agent Harness Guide](file:///Users/nicolas/Code/gemma_sdk_ag/GUIDE.md).
+## 📖 Operational Guide
+For a comprehensive architectural blueprint, setup instructions for **Gemma 4** via **LM Studio**, and details on adding custom skills, see the [Execution Context: Multi-Agent Coach](file:///Users/nicolas/Code/gemma_sdk_ag/context.md).

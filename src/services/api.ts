@@ -1,6 +1,6 @@
 const BASE_URL = 'http://localhost:8080';
 
-// Helper para obtener los headers con el token actualizado
+// Helper to get headers with the updated token
 const getHeaders = () => {
     const token = localStorage.getItem('token');
     return {
@@ -116,10 +116,10 @@ export const api = {
     },
 
     // ==========================================
-    // APPROVALS & TRANSITIONS (Modificado)
+    // APPROVALS & TRANSITIONS (Modified)
     // ==========================================
 
-    // Aquí está el cambio clave: acepta `feedback` como tercer parámetro opcional.
+    // Key change: accepts `feedback` as an optional third parameter.
     approveAction: async (actionId: string, approved: boolean, feedback?: string) => {
         const res = await fetch(`${BASE_URL}/approve`, {
             method: 'POST',

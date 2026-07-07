@@ -3,7 +3,7 @@ import React from 'react';
 export default function CompactActivity({ log }: { log: any }) {
     const { type, meta, message } = log;
 
-    // Estilo base de terminal: monoespaciado, pequeño y sutil
+    // Base terminal style: monospaced, small, and subtle
     const baseClass = "text-[13px] font-mono flex items-start gap-3 py-0.5 animate-fade-in pl-12";
 
     if (type === 'agent_activity_explore') {

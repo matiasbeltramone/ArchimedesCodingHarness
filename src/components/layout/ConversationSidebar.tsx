@@ -62,7 +62,7 @@ export default function ConversationSidebar({
                 </p>
             </div>
 
-            {/* Nuevo Ciclo / New Conversation Button */}
+            {/* New Cycle / New Conversation Button */}
             <button
                 onClick={onNewConversation}
                 className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 active:scale-[0.98]"

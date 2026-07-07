@@ -11,17 +11,17 @@ export default function PhaseTransitionApproval({ log, translations, language }:
     const [status, setStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    // Extraemos los metadatos del evento (asumiendo que el backend envía la especificación actual en currentSpec)
+    // Extract event metadata (assuming the backend sends the current specification in currentSpec)
     const { actionId, requestedPhase, assignedAgent, currentSpec } = log.meta || {};
 
-    // Estado local para permitir la edición del plan técnico
+    // Local state to allow editing the technical plan
     const [editedSpec, setEditedSpec] = useState(currentSpec || '');
 
     const handleDecision = async (approved: boolean) => {
         if (!actionId) return;
         setIsSubmitting(true);
         try {
-            // Pasamos el editedSpec de vuelta al backend junto con la aprobación
+            // Send editedSpec back to the backend along with the approval
             await api.approveAction(actionId, approved, editedSpec);
             setStatus(approved ? 'approved' : 'rejected');
         } catch (error) {
@@ -46,7 +46,7 @@ export default function PhaseTransitionApproval({ log, translations, language }:
         <div className="self-center w-full max-w-3xl flex flex-col gap-3 items-start animate-fade-in my-6">
             <div className="w-full bg-indigo-950/40 border border-indigo-500/50 rounded-2xl p-6 shadow-2xl backdrop-blur-md relative overflow-hidden">
 
-                {/* Cabecera del Checkpoint */}
+                {/* Checkpoint Header */}
                 <div className="flex items-center gap-3 mb-4 border-b border-indigo-500/20 pb-4">
                     <span className="text-3xl">🧠</span>
                     <div>
@@ -59,7 +59,7 @@ export default function PhaseTransitionApproval({ log, translations, language }:
                     </div>
                 </div>
 
-                {/* Editor de Especificación */}
+                {/* Specification Editor */}
                 <div className="mb-5">
                     <label className="block text-gray-300 text-sm font-semibold mb-2">
                         {translations.commentsLabel || 'Edita y ajusta la especificación antes de autorizar el desarrollo:'}
@@ -73,7 +73,7 @@ export default function PhaseTransitionApproval({ log, translations, language }:
                     />
                 </div>
 
-                {/* Botonera de Acción */}
+                {/* Action Buttons */}
                 <div className="flex justify-end gap-3 pt-2">
                     <button
                         onClick={() => handleDecision(false)}

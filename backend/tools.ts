@@ -146,14 +146,14 @@ export const escribirArchivoTool = new FunctionTool({
   }),
   execute: async ({ nombreArchivo, contenido }) => {
     const actionId = `write_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
-    const rutaCompleta = path.isAbsolute(nombreArchivo)
+    const fullPath = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
 
     let oldContent = '';
-    if (fs.existsSync(rutaCompleta)) {
+    if (fs.existsSync(fullPath)) {
       try {
-        oldContent = fs.readFileSync(rutaCompleta, 'utf-8');
+        oldContent = fs.readFileSync(fullPath, 'utf-8');
       } catch (e) { }
     }
 
@@ -176,18 +176,18 @@ export const escribirArchivoTool = new FunctionTool({
     }
 
     try {
-      const dir = path.dirname(rutaCompleta);
+      const dir = path.dirname(fullPath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
 
       let oldContent = '';
-      if (fs.existsSync(rutaCompleta)) {
-        oldContent = fs.readFileSync(rutaCompleta, 'utf-8');
+      if (fs.existsSync(fullPath)) {
+        oldContent = fs.readFileSync(fullPath, 'utf-8');
       }
       const { added, deleted } = calculateDiff(oldContent, contenido);
 
-      fs.writeFileSync(rutaCompleta, contenido, 'utf-8');
+      fs.writeFileSync(fullPath, contenido, 'utf-8');
 
       // Invalidate read cache for this file
       for (const key of readCache.keys()) {
@@ -201,7 +201,7 @@ export const escribirArchivoTool = new FunctionTool({
       recordWriteFile(nombreArchivo, added, deleted);
 
       emitStatus('System', `File written successfully: ${nombreArchivo}`, 'success');
-      return `Success: File written successfully to ${rutaCompleta}`;
+      return `Success: File written successfully to ${fullPath}`;
     } catch (e: any) {
       return `Error writing file: ${e.message}`;
     }
@@ -229,7 +229,7 @@ export const leerArchivoTool = new FunctionTool({
 
     if (readCount > 2 || fileReadCount > 2) {
       setShouldAbortExecution(true);
-      const msg = `Bucle de lectura detectado para: ${nombreArchivo} (límite de 2 lecturas excedido). Interrumpiendo la ejecución.`;
+      const msg = `Read loop detected for: ${nombreArchivo} (limit of 2 reads exceeded). Aborting execution.`;
       emitStatus('System', msg, 'error');
       return `Error: You have exceeded the read limit of 2 calls for ${nombreArchivo}. Execution has been aborted.`;
     }
@@ -239,7 +239,7 @@ export const leerArchivoTool = new FunctionTool({
       return readCache.get(cacheKey)!;
     }
 
-    const rutaCompleta = path.isAbsolute(nombreArchivo)
+    const fullPath = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
 
@@ -252,10 +252,10 @@ export const leerArchivoTool = new FunctionTool({
         content = cachedContent;
         emitStatus('System', `Read file (from session cache): ${nombreArchivo}`, 'info');
       } else {
-        if (!fs.existsSync(rutaCompleta)) {
+        if (!fs.existsSync(fullPath)) {
           return `Error: File ${nombreArchivo} does not exist in workspace path ${activeWorkspacePath}.`;
         }
-        content = fs.readFileSync(rutaCompleta, 'utf-8');
+        content = fs.readFileSync(fullPath, 'utf-8');
 
         // Store in session cache
         if (!session.file_cache) {
@@ -303,7 +303,7 @@ export const buscarTextoTool = new FunctionTool({
     termino: z.string().describe('The search keyword or query to look for.'),
   }),
   execute: async ({ nombreArchivo, termino }) => {
-    const rutaCompleta = path.isAbsolute(nombreArchivo)
+    const fullPath = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
 
@@ -315,10 +315,10 @@ export const buscarTextoTool = new FunctionTool({
       if (cachedContent) {
         content = cachedContent;
       } else {
-        if (!fs.existsSync(rutaCompleta)) {
+        if (!fs.existsSync(fullPath)) {
           return `Error: File ${nombreArchivo} does not exist.`;
         }
-        content = fs.readFileSync(rutaCompleta, 'utf-8');
+        content = fs.readFileSync(fullPath, 'utf-8');
 
         // Store in session cache
         if (!session.file_cache) {
@@ -406,18 +406,18 @@ export const borrarArchivoTool = new FunctionTool({
       return `Error: The user rejected the deletion of the file: ${nombreArchivo}`;
     }
 
-    const rutaCompleta = path.isAbsolute(nombreArchivo)
+    const fullPath = path.isAbsolute(nombreArchivo)
       ? nombreArchivo
       : path.join(activeWorkspacePath, nombreArchivo);
 
-    if (!fs.existsSync(rutaCompleta)) {
+    if (!fs.existsSync(fullPath)) {
       return `Error: File ${nombreArchivo} does not exist.`;
     }
 
     try {
-      fs.unlinkSync(rutaCompleta);
+      fs.unlinkSync(fullPath);
       emitStatus('System', `Deleted file successfully: ${nombreArchivo}`, 'success');
-      return `Success: Deleted file ${rutaCompleta}`;
+      return `Success: Deleted file ${fullPath}`;
     } catch (e: any) {
       return `Error deleting file: ${e.message}`;
     }
@@ -459,7 +459,7 @@ export const ejecutarComandoTool = new FunctionTool({
   },
 });
 
-// Añade esta función al final de tu archivo tools.ts
+// Helper function to scan the workspace path
 
 export function scanWorkspacePath(dirPath: string): string {
   try {
