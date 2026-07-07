@@ -14,7 +14,10 @@ export const PhaseHandlers: Record<string, PhaseHandler> = {
 
         // Check if we have a cached analysis and the workspace hash matches
         const cachedHash = session.file_cache?.workspace_scan_hash;
-        if (cachedHash === currentHash && session.workspace_context) {
+        const hasCachedInsights = session.workspace_context && session.workspace_context.includes('"insights":');
+        const shouldBypassCache = session.learning_mode && !hasCachedInsights;
+
+        if (cachedHash === currentHash && session.workspace_context && !shouldBypassCache) {
             emitStatus('AgentCoach', 'Checking workspace modifications...', 'action');
             emitStatus('AgentCoach', 'No changes detected in workspace. Context restored from database cache.', 'info');
             
