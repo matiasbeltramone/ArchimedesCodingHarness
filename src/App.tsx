@@ -17,6 +17,7 @@ import ActionApproval from './components/chat/ActionApproval';
 import PhaseTransitionApproval from './components/chat/PhaseTransitionApproval';
 import AgentRunSummaryCard from './components/chat/AgentRunSummaryCard';
 import CompactActivity from './components/chat/CompactActivity';
+import LearningTips from './components/chat/LearningTips';
 
 export default function App() {
   // Authentication State
@@ -312,6 +313,10 @@ export default function App() {
                   <div className="w-4 h-4 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin"></div>
                   <span className="font-bold">{activeAgent}</span> is processing tasks...
                 </div>
+              )}
+
+              {isRunning && activeAgent && learningMode && (
+                <LearningTips recommendations={recommendations} language={language} />
               )}
             </div>
 
