@@ -7,10 +7,33 @@ function appendNewEvents(prevLogs: EventLog[], newEvents: EventLog[]): EventLog[
     const finishedAgents = newEvents
         .filter(e => e.type === 'agent_run_summary')
         .map(e => e.agent);
+
+    const hasFinished = newEvents.some(e => e.type === 'finish_success' || e.type === 'finish_error');
+
+    let filtered = combined;
+
+    // Clean up live activity events for agents that have finished
     if (finishedAgents.length > 0) {
-        return combined.filter(e => !(finishedAgents.includes(e.agent) && e.type.startsWith('agent_activity_')));
+        filtered = filtered.filter(e => !(finishedAgents.includes(e.agent) && e.type.startsWith('agent_activity_')));
     }
-    return combined;
+
+    // When the orchestrator finishes, mark stale confirmation events from the incoming batch
+    // so they don't appear as interactive pending dialogs. Only affects events in THIS batch,
+    // not previously rendered (and already approved/rejected) events from earlier batches.
+    if (hasFinished) {
+        const staleActionIds = new Set(
+            newEvents
+                .filter(e => e.type.startsWith('require_confirmation_') && e.meta?.actionId)
+                .map(e => e.meta.actionId)
+        );
+        if (staleActionIds.size > 0) {
+            filtered = filtered.filter(e =>
+                !(e.type.startsWith('require_confirmation_') && e.meta?.actionId && staleActionIds.has(e.meta.actionId))
+            );
+        }
+    }
+
+    return filtered;
 }
 
 export function useAgentPolling() {

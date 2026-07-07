@@ -6,9 +6,10 @@ interface Props {
     log: any;
     translations: any;
     language: string;
+    isOrchestratorRunning?: boolean;
 }
 
-export default function ActionApproval({ log, translations, language }: Props) {
+export default function ActionApproval({ log, translations, language, isOrchestratorRunning = true }: Props) {
     const [status, setStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -18,15 +19,24 @@ export default function ActionApproval({ log, translations, language }: Props) {
     const isCommandAction = log.type === 'require_confirmation_command';
     const isDeleteAction = log.type === 'require_confirmation_file_delete';
 
+    // Auto-reject if the orchestrator finished and this is still pending
+    React.useEffect(() => {
+        if (!isOrchestratorRunning && status === 'pending') {
+            setStatus('rejected');
+        }
+    }, [isOrchestratorRunning, status]);
+
     const handleDecision = async (approved: boolean) => {
         if (!actionId) return;
         setIsSubmitting(true);
         try {
-            await api.approveAction(actionId, approved); // Asumo que tienes este método en api.ts
+            await api.approveAction(actionId, approved);
             setStatus(approved ? 'approved' : 'rejected');
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error confirming action:", error);
-            // Aquí podrías añadir una notificación de error tipo toast
+            // If the backend returns 404, the action has already been resolved/expired.
+            // Auto-dismiss the dialog as 'expired' to prevent a zombie approval card.
+            setStatus('rejected');
         } finally {
             setIsSubmitting(false);
         }

@@ -289,7 +289,7 @@ export default function App() {
 
                 // 2. File write, delete, or command approvals
                 if (log.type.includes('require_confirmation')) {
-                  return <ActionApproval key={idx} log={log} translations={t} language={language} />;
+                  return <ActionApproval key={idx} log={log} translations={t} language={language} isOrchestratorRunning={isRunning} />;
                 }
 
                 // 3. Final collapsible summary of the agent execution

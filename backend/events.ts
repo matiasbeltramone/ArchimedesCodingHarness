@@ -22,6 +22,19 @@ export interface RunSummary {
 export let updatesQueue: EventLog[] = [];
 export const pendingResolvers = new Map<string, (approved: boolean, feedback?: string) => void>();
 
+/**
+ * Resolves (rejects) all orphaned pendingResolvers.
+ * This should be called when an agent run finishes or errors out,
+ * to prevent stale approval promises from blocking future tool executions.
+ */
+export function resolveAllPending() {
+  for (const [actionId, resolve] of pendingResolvers.entries()) {
+    console.log(`[Events] Auto-rejecting orphaned pending action: ${actionId}`);
+    resolve(false);
+  }
+  pendingResolvers.clear();
+}
+
 // State for the active agent execution
 let activeRunSummary: RunSummary | null = null;
 

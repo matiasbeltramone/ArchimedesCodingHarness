@@ -3,7 +3,7 @@ import cors from 'cors';
 import { initDb, getTelemetryData, pool, getSystemSetting, setSystemSetting, savePhaseFeedback, getFeedbackForRun, getAnalyticsData, getWellLitPaths, createWellLitPath, updateWellLitPath, deleteWellLitPath } from './db.ts';
 import { SessionService } from './src/services/session.service.ts';
 import { PhaseHandlers, runLearningMode } from './src/orchestrator/phase.runner.ts';
-import { clearUpdatesQueue, emitStatus, pendingResolvers } from './events.ts';
+import { clearUpdatesQueue, emitStatus, pendingResolvers, resolveAllPending } from './events.ts';
 import { setActiveWorkspacePath, getActiveWorkspacePath } from './tools.ts';
 import { activeAbortControllers, setShouldAbortExecution } from './llm.ts';
 import { requireAuth, AuthRequest, requireAdmin } from './src/middlewares/auth.middleware.ts';
@@ -363,8 +363,10 @@ app.post('/workspace/setup', requireAuth, (req: AuthRequest, res) => {
       const handler = PhaseHandlers['COACH'];
       const updates = await handler(session, "Initialize workspace scan.");
       await SessionService.updateSession(req.user!.userId, session.workspace_path, updates, session.id);
+      resolveAllPending();
       emitStatus('AgentCoach', 'Workspace scan complete.', 'finish_success');
     } catch (err: any) {
+      resolveAllPending();
       emitStatus('System', `Error: ${err.message}`, 'finish_error');
     }
   })();
@@ -386,8 +388,10 @@ app.post('/chat', requireAuth, (req: AuthRequest, res) => {
       if (updatedSession.learning_mode) {
         await runLearningMode(updatedSession, prompt, image);
       }
+      resolveAllPending();
       emitStatus(getOrchestratorName(session.language), 'Phase completed.', 'finish_success');
     } catch (err: any) {
+      resolveAllPending();
       emitStatus('System', `Error: ${err.message}`, 'finish_error');
     }
   })();
