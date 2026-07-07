@@ -101,7 +101,8 @@ Please:
         const actionId = `phase_${Date.now()}`;
         const approved = await new Promise<boolean>((resolve) => {
             pendingResolvers.set(actionId, (appr, feedback) => {
-                if (feedback) {
+                // Only override the spec if the user actually provided non-empty feedback/edits
+                if (feedback && feedback.trim().length > 0) {
                     result = feedback;
                 }
                 resolve(appr);
@@ -118,6 +119,9 @@ Please:
         if (!approved) {
             throw new Error('Phase transition rejected by user');
         }
+
+        // Emit the final (possibly edited) spec as a response so it persists in chat history
+        emitStatus('AgentAnalyst', `✅ Technical specification approved. Handing off to developer.\n\n---\n\n${result}`, 'response');
 
         return { especificacion_feature: result, current_phase: 'DEVELOPER' };
     },

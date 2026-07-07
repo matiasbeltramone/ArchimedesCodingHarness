@@ -1,6 +1,6 @@
 export const translations = {
     es: {
-        title: '🌌 Archimedes Coding Coach',
+        title: '🌌 Arquimedes Coding Harness',
         learningMode: 'Modo Aprendizaje',
         connected: 'Conectado a Gemma 4',
         activePhase: 'Fase Activa',
@@ -64,7 +64,7 @@ export const translations = {
         you: 'Tú'
     },
     en: {
-        title: '🌌 Archimedes Coding Coach',
+        title: '🌌 Arquimedes Coding Harness',
         learningMode: 'Learning Mode',
         connected: 'Connected to Gemma 4',
         activePhase: 'Active Phase',

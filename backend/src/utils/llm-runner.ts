@@ -171,7 +171,8 @@ export async function ejecutarAgente(
                     } else if (part.text && !part.thought) {
                         const chunk = part.text.trim();
                         if (chunk.length > 0) {
-                            finalResponse = chunk;
+                            // Concatenate chunks to build the full response
+                            finalResponse = finalResponse ? `${finalResponse}\n${chunk}` : chunk;
                         }
                     }
                 }
@@ -223,6 +224,13 @@ export async function ejecutarAgente(
             }
         }
 
+        // If the agent only called tools without generating a final text response,
+        // produce a concise completion summary so the UI doesn't show a blank message.
+        if (!finalResponse) {
+            finalResponse = language === 'es'
+                ? `✅ ${agent.name} completó la tarea en ${turnCount} turno(s). Las modificaciones han sido aplicadas.`
+                : `✅ ${agent.name} completed the task in ${turnCount} turn(s). All modifications have been applied.`;
+        }
         await updateAgentRun(runId, { response: finalResponse, status: 'success', turns_count: turnCount });
     } catch (err: any) {
         await updateAgentRun(runId, { response: finalResponse, status: 'error', turns_count: turnCount });

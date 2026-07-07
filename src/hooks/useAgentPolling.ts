@@ -27,15 +27,28 @@ export function useAgentPolling() {
                 if (newEvents.length > 0) {
                     setLogs(prev => appendNewEvents(prev, newEvents));
 
-                    const lastAction = [...newEvents].reverse().find(e => e.type === 'action');
-                    if (lastAction) {
-                        setActiveAgent(lastAction.agent);
+                    // Track the active agent from 'action' or 'response' events
+                    const lastActive = [...newEvents].reverse().find(e => e.type === 'action' || e.type === 'response');
+                    if (lastActive) {
+                        setActiveAgent(lastActive.agent);
                     }
 
                     const hasFinished = newEvents.some(e => e.type === 'finish_success' || e.type === 'finish_error');
                     if (hasFinished) {
                         setIsRunning(false);
                         setActiveAgent(null);
+
+                        // Re-fetch state to sync the phase indicator after phase transitions
+                        try {
+                            const savedSessionId = localStorage.getItem('currentSessionId');
+                            const sessionId = savedSessionId ? Number(savedSessionId) : undefined;
+                            const state = await api.fetchState(sessionId);
+                            if (state.currentPhase) {
+                                setCurrentPhase(state.currentPhase as Phase);
+                            }
+                        } catch {
+                            // Silent fail — phase indicator will stay as-is
+                        }
                     }
                 }
             } catch (error) {

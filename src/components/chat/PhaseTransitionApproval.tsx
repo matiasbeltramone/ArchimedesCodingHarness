@@ -33,11 +33,30 @@ export default function PhaseTransitionApproval({ log, translations, language }:
 
     if (status !== 'pending') {
         return (
-            <div className={`self-center w-full max-w-3xl flex items-center justify-center gap-2 px-4 py-3 rounded-xl border ${status === 'approved'
-                    ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                    : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
-                } text-sm font-bold animate-fade-in my-4 shadow-lg`}>
-                {status === 'approved' ? '✓ ' + translations.phaseStarted : '✗ ' + translations.phaseCancelled}
+            <div className="self-center w-full max-w-3xl flex flex-col gap-3 animate-fade-in my-6">
+                {/* Status banner */}
+                <div className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl border ${status === 'approved'
+                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                        : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                    } text-sm font-bold shadow-lg`}>
+                    {status === 'approved' ? '✓ ✓ ' + (translations.phaseStarted || 'PHASE STARTED') : '✗ ' + (translations.phaseCancelled || 'Phase Cancelled')}
+                </div>
+
+                {/* Keep spec visible after approval */}
+                <div className="w-full bg-indigo-950/30 border border-indigo-500/20 rounded-2xl p-6 shadow-xl backdrop-blur-md relative overflow-hidden opacity-90">
+                    <div className="flex items-center gap-2 mb-3 pb-3 border-b border-indigo-500/15">
+                        <span className="text-lg">🧠</span>
+                        <h3 className="font-bold text-gray-300 text-sm">
+                            {status === 'approved'
+                                ? (translations.confirmPhaseTitle || 'Approved Technical Specification')
+                                : (translations.confirmPhaseTitle || 'Cancelled Technical Specification')}
+                        </h3>
+                        <span className="ml-auto text-xs text-gray-500 font-mono">{assignedAgent || 'AgentAnalyst'} ➔ {requestedPhase || 'AgentDeveloper'}</span>
+                    </div>
+                    <pre className="w-full bg-black/30 border border-white/5 rounded-xl p-4 text-gray-300 font-mono text-[12px] leading-relaxed whitespace-pre-wrap overflow-x-auto max-h-64 overflow-y-auto shadow-inner">
+                        {editedSpec || '(no specification)'}
+                    </pre>
+                </div>
             </div>
         );
     }
