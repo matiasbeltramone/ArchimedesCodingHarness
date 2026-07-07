@@ -8,9 +8,10 @@ interface Props {
     log: any;
     translations: any;
     language: string;
+    onSendSystemMessage?: (msg: string) => void;
 }
 
-export default function ChatMessage({ log, translations, language }: Props) {
+export default function ChatMessage({ log, translations, language, onSendSystemMessage }: Props) {
     const isUser = log.type === 'user' || log.agent === 'Tú' || log.agent === 'You';
     const [rating, setRating] = useState<'good' | 'bad' | null>(log.feedback?.rating || null);
     const [comment, setComment] = useState<string>(log.feedback?.comment || '');
@@ -97,7 +98,7 @@ export default function ChatMessage({ log, translations, language }: Props) {
                 {/* Insights Cards (only if they exist) */}
                 {insights && insights.length > 0 && (
                     <div className="mt-4 pt-4 border-t border-white/10">
-                        <LearningInsightsCard insights={insights} />
+                        <LearningInsightsCard insights={insights} language={language} onSendSystemMessage={onSendSystemMessage} />
                     </div>
                 )}
 

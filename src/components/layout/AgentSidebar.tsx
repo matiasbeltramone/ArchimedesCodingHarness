@@ -7,6 +7,9 @@ interface Props {
     learningMode: boolean;
     onSetupWorkspace: () => void;
     t: any;
+    recommendations?: any[];
+    onSendSystemMessage?: (msg: string) => void;
+    language: 'es' | 'en';
 }
 
 export default function AgentSidebar({
@@ -16,10 +19,13 @@ export default function AgentSidebar({
     activeAgent,
     learningMode,
     onSetupWorkspace,
-    t
+    t,
+    recommendations = [],
+    onSendSystemMessage,
+    language
 }: Props) {
     return (
-        <aside className="w-80 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl p-5 flex flex-col gap-4 shadow-2xl shadow-black/40">
+        <aside className="w-80 bg-gray-900/40 border border-white/5 rounded-2xl backdrop-blur-xl p-5 flex flex-col gap-4 shadow-2xl shadow-black/40 overflow-y-auto max-h-[calc(100vh-50px)]">
             <div className="border-b border-white/5 pb-4">
                 <h2 className="text-sm font-bold uppercase tracking-wider text-gray-400 mb-2">{t.workspaceTitle}</h2>
                 <input
@@ -44,7 +50,7 @@ export default function AgentSidebar({
 
             <h2 className="text-sm font-bold uppercase tracking-wider text-gray-400">{t.agentStatusTitle}</h2>
 
-            <div className="flex flex-col gap-2 overflow-y-auto max-h-[calc(100vh-280px)] pr-1">
+            <div className="flex flex-col gap-2 pr-1">
 
                 <div className="bg-white/5 border border-white/5 rounded-xl p-3.5 flex flex-col gap-1.5">
                     <div className="flex items-center justify-between">
@@ -112,6 +118,69 @@ export default function AgentSidebar({
                     <p className="text-[11px] text-gray-400 leading-normal">{t.agentSocratesDesc}</p>
                 </div>
 
+            </div>
+
+            {/* WORKSPACE RECOMMENDATIONS INBOX */}
+            <div className="border-t border-white/5 pt-4 flex flex-col gap-2.5">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+                    <span>📬</span> {language === 'es' ? 'Inbox de Recomendaciones' : 'Recommendations Inbox'}
+                </h2>
+                <div className="flex flex-col gap-2">
+                    {(!recommendations || recommendations.length === 0) ? (
+                        <p className="text-[11px] text-gray-500 leading-normal italic">
+                            {language === 'es'
+                                ? 'No hay recomendaciones activas. Inicia un análisis para detectar mejoras.'
+                                : 'No active recommendations. Run a workspace analysis to detect improvements.'}
+                        </p>
+                    ) : (
+                        recommendations.map((item, idx) => (
+                            <div key={idx} className="bg-amber-500/5 border border-amber-500/10 rounded-xl p-3 flex flex-col gap-2 transition hover:bg-amber-500/10">
+                                <div>
+                                    <h4 className="text-[11px] font-semibold text-amber-400 flex items-center gap-1">
+                                        <span>{idx + 1}.</span> {item.title}
+                                    </h4>
+                                    <p className="text-[10px] text-gray-400 mt-1 leading-normal line-clamp-3" title={item.description}>
+                                        {item.description}
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-0.5">
+                                    <button
+                                        onClick={() => {
+                                            if (onSendSystemMessage) {
+                                                onSendSystemMessage(
+                                                    language === 'es'
+                                                        ? `Explícame más sobre la propuesta: "${item.title}". ${item.description}`
+                                                        : `Explain more about the proposal: "${item.title}". ${item.description}`
+                                                );
+                                            }
+                                        }}
+                                        className="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 px-2 py-1 rounded text-[9px] uppercase font-bold transition-all border border-amber-500/20"
+                                        title={language === 'es' ? 'Saber más y aprender' : 'Learn More'}
+                                    >
+                                        🧠 {language === 'es' ? 'Aprender' : 'Learn'}
+                                    </button>
+                                    {item.isImprovement && (
+                                        <button
+                                            onClick={() => {
+                                                if (onSendSystemMessage) {
+                                                    onSendSystemMessage(
+                                                        language === 'es'
+                                                            ? `Tarea técnica: ${item.actionable || item.title}`
+                                                            : `Technical task: ${item.actionable || item.title}`
+                                                    );
+                                                }
+                                            }}
+                                            className="bg-indigo-600/80 hover:bg-indigo-600 text-white px-2 py-1 rounded text-[9px] uppercase font-bold transition-all"
+                                            title={language === 'es' ? 'Resolver / Aplicar' : 'Resolve / Apply'}
+                                        >
+                                            🛠️ {language === 'es' ? 'Resolver' : 'Resolve'}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        ))
+                    )}
+                </div>
             </div>
         </aside>
     );

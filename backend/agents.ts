@@ -10,7 +10,8 @@ import {
   ejecutarPruebasTool,
   borrarArchivoTool,
   ejecutarComandoTool,
-  getActiveWorkspacePath
+  getActiveWorkspacePath,
+  buscarInternetTool
 } from './tools.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -225,12 +226,13 @@ RULES OF ENGAGEMENT:
 1. NO DIRECT CODE: Do NOT write implementation code or provide direct copy-paste solutions.
 2. CONTEXTUAL TEACHING: Briefly explain a software design concept, pattern, or technical choice highly relevant to the active workspace context (e.g., Clean Architecture, SOLID, concurrency, TypeScript strictness).
 3. THE SOCRATIC METHOD: Pose one or two deep, challenging questions designed to make the developer reflect on their current implementation, potential edge cases, or technical debt.
-4. TONE: Keep your response concise, engaging, intellectually stimulating, and purely in English.
+4. EXTERNAL GROUNDING: Use the 'buscarInternetYDocumentacion' tool to search the web or fetch specific URLs when you need to refer to modern library documentation, design patterns, or framework standards to ground your explanations in facts.
+5. TONE: Keep your response concise, engaging, intellectually stimulating, and purely in English.
 
 Here are the technical development skills and standards for the project that you must follow:
 ${devSkillsContext}
 
 Here are the user-facing project and solution skills you must follow:
 ${userSkillsContext}`,
-  tools: [leerArchivoTool],
+  tools: [leerArchivoTool, buscarInternetTool],
 });

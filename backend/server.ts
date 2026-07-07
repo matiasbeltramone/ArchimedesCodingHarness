@@ -329,7 +329,8 @@ app.post('/chat/stop', requireAuth, (req, res) => {
 app.get('/admin/settings', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   try {
     const model = await getSystemSetting('llm_model', 'google/gemma-4-e2b');
-    res.json({ llm_model: model });
+    const externalGrounding = await getSystemSetting('external_grounding', 'false');
+    res.json({ llm_model: model, external_grounding: externalGrounding === 'true' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -337,12 +338,15 @@ app.get('/admin/settings', requireAuth, requireAdmin, async (req: AuthRequest, r
 
 app.post('/admin/settings', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const { llm_model } = req.body;
+    const { llm_model, external_grounding } = req.body;
     if (!llm_model) {
       return res.status(400).json({ error: 'Missing llm_model parameter' });
     }
     await setSystemSetting('llm_model', llm_model);
-    res.json({ success: true, llm_model });
+    if (external_grounding !== undefined) {
+      await setSystemSetting('external_grounding', external_grounding ? 'true' : 'false');
+    }
+    res.json({ success: true, llm_model, external_grounding: external_grounding === true });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

@@ -200,7 +200,7 @@ export const api = {
         return res.json();
     },
 
-    updateSystemSettings: async (settings: { llm_model: string }) => {
+    updateSystemSettings: async (settings: { llm_model: string; external_grounding?: boolean }) => {
         const res = await fetch(`${BASE_URL}/admin/settings`, {
             method: 'POST',
             headers: getHeaders(),

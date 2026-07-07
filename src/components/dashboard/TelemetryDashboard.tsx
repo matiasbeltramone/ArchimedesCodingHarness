@@ -18,6 +18,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     const [sessions, setSessions] = useState<{ id: number; user_id: number; email: string; workspace_path: string; current_phase: string; learning_mode: boolean; updated_at: string }[]>([]);
     const [sessionsLoading, setSessionsLoading] = useState(false);
     const [selectedModel, setSelectedModel] = useState('google/gemma-4-e2b');
+    const [externalGrounding, setExternalGrounding] = useState(false);
     const [settingsLoading, setSettingsLoading] = useState(false);
     const [settingsSaveSuccess, setSettingsSaveSuccess] = useState(false);
     const [settingsError, setSettingsError] = useState('');
@@ -91,6 +92,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         try {
             const data = await api.fetchSystemSettings();
             setSelectedModel(data.llm_model);
+            setExternalGrounding(data.external_grounding || false);
         } catch (err: any) {
             setSettingsError(err.message || 'Error fetching system settings');
         } finally {
@@ -104,7 +106,10 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         setSettingsError('');
         setSettingsSaveSuccess(false);
         try {
-            await api.updateSystemSettings({ llm_model: selectedModel });
+            await api.updateSystemSettings({ 
+                llm_model: selectedModel,
+                external_grounding: externalGrounding
+            });
             setSettingsSaveSuccess(true);
             setTimeout(() => setSettingsSaveSuccess(false), 3000);
         } catch (err: any) {
@@ -752,6 +757,27 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                                         ? 'Sugerencias: google/gemma-4-e2b, google/gemma-2-9b-it, google/gemma-2-2b-it'
                                         : 'Suggestions: google/gemma-4-e2b, google/gemma-2-9b-it, google/gemma-2-2b-it'}
                                 </p>
+                            </div>
+
+                            <div className="flex items-start gap-3 mt-2 bg-black/20 p-4 border border-white/5 rounded-xl">
+                                <input
+                                    type="checkbox"
+                                    id="external-grounding-toggle"
+                                    checked={externalGrounding}
+                                    onChange={(e) => setExternalGrounding(e.target.checked)}
+                                    className="mt-1 w-4 h-4 rounded text-indigo-600 bg-black/40 border-white/10 focus:ring-indigo-500 focus:ring-offset-gray-900 focus:ring-2 cursor-pointer"
+                                    disabled={settingsLoading}
+                                />
+                                <div className="flex flex-col">
+                                    <label htmlFor="external-grounding-toggle" className="text-xs font-bold text-gray-200 cursor-pointer">
+                                        {language === 'es' ? 'Habilitar Grounding Externo (Búsqueda Web)' : 'Enable External Grounding (Web Search)'}
+                                    </label>
+                                    <p className="text-[10px] text-gray-400 mt-1 leading-normal">
+                                        {language === 'es'
+                                            ? 'Permite a los agentes (como AgentSocrates) buscar en internet y recuperar documentación técnica en tiempo real para enriquecer sus explicaciones.'
+                                            : 'Allows agents (like AgentSocrates) to search the web and retrieve technical documentation in real-time to enrich their explanations.'}
+                                    </p>
+                                </div>
                             </div>
 
                             <div className="flex gap-3">

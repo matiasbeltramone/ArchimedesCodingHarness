@@ -7,6 +7,7 @@ import { promisify } from 'util';
 import { emitStatus, pendingResolvers, recordReadFile, recordWriteFile, recordSearch } from './events.js';
 import { setShouldAbortExecution } from './llm.js';
 import { SessionService } from './src/services/session.service.js';
+import { getSystemSetting } from './db.js';
 
 const execAsync = promisify(exec);
 
@@ -498,3 +499,108 @@ export function scanWorkspacePath(dirPath: string): string {
     return `Error scanning workspace: ${err.message}`;
   }
 }
+
+export const buscarInternetTool = new FunctionTool({
+  name: 'buscarInternetYDocumentacion',
+  description: 'Searches the web for documentation, concepts, design patterns, or retrieves the text content of a specific web URL. Use this to ground your technical understanding with the most up-to-date documentation.',
+  parameters: z.object({
+    query: z.string().optional().describe('The web search query (e.g., "React 19 Server Components documentation", "TypeScript 5.0 decorators").'),
+    url: z.string().optional().describe('Optional specific web URL to retrieve and read text content from directly.')
+  }),
+  execute: async ({ query, url }) => {
+    // Check if external grounding is enabled in admin settings
+    try {
+      const isEnabled = await getSystemSetting('external_grounding', 'false');
+      if (isEnabled !== 'true') {
+        emitStatus('System', 'External grounding is disabled by admin settings', 'warning');
+        return 'Error: External grounding is currently disabled by the system administrator. Advise the user to enable it in the Admin Dashboard Settings.';
+      }
+    } catch (e: any) {
+      return `Error verifying settings: ${e.message}`;
+    }
+
+    if (url) {
+      emitStatus('System', `Fetching external URL: ${url}`, 'info');
+      try {
+        const response = await fetch(url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36'
+          }
+        });
+        if (!response.ok) {
+          return `Failed to fetch URL: HTTP ${response.status}`;
+        }
+        const html = await response.text();
+        // Remove scripts, styles and get main body text
+        let text = html
+          .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+          .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        
+        if (text.length > 3000) {
+          text = text.substring(0, 3000) + '... [Truncated due to size]';
+        }
+        return `Successfully fetched external documentation content:\n\n${text}`;
+      } catch (err: any) {
+        return `Error fetching external URL: ${err.message}`;
+      }
+    }
+
+    if (query) {
+      emitStatus('System', `Searching the web for: ${query}`, 'info');
+      try {
+        const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+        const res = await fetch(ddgUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36'
+          }
+        });
+        if (!res.ok) {
+          return `Search request failed: HTTP ${res.status}`;
+        }
+        const html = await res.text();
+        const results: { title: string; snippet: string; link: string }[] = [];
+        const blocks = html.split('<div class="result__body">');
+        
+        let count = 0;
+        for (let i = 1; i < blocks.length && count < 5; i++) {
+          const block = blocks[i].split('</div>')[0];
+          const linkMatch = block.match(/href="([^"]+)"/);
+          const titleMatch = block.match(/class="result__url"[^>]*>([\s\S]*?)<\/a>/);
+          const snippetMatch = block.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/);
+          
+          if (linkMatch && titleMatch) {
+            const link = linkMatch[1];
+            // Decode DuckDuckGo redirect link if necessary
+            let decodedLink = link;
+            if (link.startsWith('//r.duckduckgo.com/')) {
+              const urlParamMatch = link.match(/\?uddg=([^&]+)/);
+              if (urlParamMatch) {
+                decodedLink = decodeURIComponent(urlParamMatch[1]);
+              }
+            }
+            const title = titleMatch[1].replace(/<[^>]*>/g, '').trim();
+            const snippet = snippetMatch ? snippetMatch[1].replace(/<[^>]*>/g, '').trim() : '';
+            results.push({ title, snippet, link: decodedLink });
+            count++;
+          }
+        }
+        
+        if (results.length === 0) {
+          if (html.includes('ddg-captcha') || html.includes('robot')) {
+            return `Search request was blocked by rate-limiting. Please try providing a direct URL or try again later.`;
+          }
+          return `No search results found for: "${query}"`;
+        }
+        
+        return results.map((r, i) => `${i + 1}. **${r.title}**\n   Link: ${r.link}\n   Summary: ${r.snippet}`).join('\n\n');
+      } catch (err: any) {
+        return `Search failed: ${err.message}`;
+      }
+    }
+
+    return 'Error: You must provide either a "query" or a "url" parameter to use this tool.';
+  }
+});

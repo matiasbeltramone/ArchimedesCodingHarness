@@ -202,6 +202,44 @@ export default function App() {
     }
   };
 
+  const handleSendSystemMessage = async (messagePrompt: string) => {
+    if (isRunning) return;
+    setIsRunning(true);
+    addLog({
+      agent: t.you,
+      message: messagePrompt,
+      type: 'user'
+    });
+    try {
+      await api.sendMessage(messagePrompt, workspacePath, null, currentSessionId || undefined);
+    } catch (err) {
+      addLog({ agent: 'System', message: t.chatError, type: 'error' });
+      setIsRunning(false);
+    }
+  };
+
+  // Dynamically extract recommendations from session history logs
+  const recommendations: any[] = [];
+  logs.forEach(log => {
+    if (log.agent === 'AgentCoach' && log.message && log.message.includes('"insights":')) {
+      try {
+        const jsonMatch = log.message.match(/\{[\s\S]*"insights"[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (parsed.insights && Array.isArray(parsed.insights)) {
+            parsed.insights.forEach((insight: any) => {
+              if (!recommendations.some(r => r.title === insight.title)) {
+                recommendations.push(insight);
+              }
+            });
+          }
+        }
+      } catch (e) {
+        // Ignore parsing errors for malformed agent responses
+      }
+    }
+  });
+
   return (
     <div className="flex flex-col h-screen text-gray-100 overflow-hidden font-sans bg-[#0B0F19]">
       <Header
@@ -265,7 +303,7 @@ export default function App() {
                 }
 
                 // 5. Standard and Socratic messages
-                return <ChatMessage key={idx} log={log} translations={t} language={language} />;
+                return <ChatMessage key={idx} log={log} translations={t} language={language} onSendSystemMessage={handleSendSystemMessage} />;
               })}
 
               {/* VISUAL "THINKING" INDICATOR */}
@@ -291,6 +329,9 @@ export default function App() {
             isRunning={isRunning} activeAgent={activeAgent}
             learningMode={learningMode} onSetupWorkspace={handleSetupWorkspace}
             t={t}
+            recommendations={recommendations}
+            onSendSystemMessage={handleSendSystemMessage}
+            language={language}
           />
 
         </main>
