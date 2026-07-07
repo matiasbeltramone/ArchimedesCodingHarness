@@ -1,12 +1,13 @@
-import { useRef, type FormEvent } from 'react';
+// src/components/chat/ChatInputForm.tsx
+import React, { useRef, useEffect } from 'react';
 
 interface Props {
     prompt: string;
-    setPrompt: (p: string) => void;
+    setPrompt: (val: string) => void;
     selectedImage: string | null;
-    setSelectedImage: (img: string | null) => void;
+    setSelectedImage: (val: string | null) => void;
     isRunning: boolean;
-    onSubmit: (e: FormEvent) => void;
+    onSubmit: (e: React.FormEvent) => void;
     onStop: () => void;
     t: any;
     language: string;
@@ -23,105 +24,114 @@ export default function ChatInputForm({
     t,
     language
 }: Props) {
-    const fileInputRef = useRef<HTMLInputElement>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                if (ev.target?.result) {
-                    setSelectedImage(ev.target.result as string);
-                }
-            };
-            reader.readAsDataURL(file);
+    // Auto-ajustar la altura del textarea
+    useEffect(() => {
+        if (textareaRef.current) {
+            textareaRef.current.style.height = 'auto';
+            textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
+        }
+    }, [prompt]);
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        // Enviar con Enter (sin Shift)
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            if ((prompt.trim() || selectedImage) && !isRunning) {
+                // Ejecutamos el submit sintéticamente
+                onSubmit(e as unknown as React.FormEvent);
+            }
         }
     };
 
-    const handleRemoveImage = () => {
-        setSelectedImage(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
+    // Manejo de carga de imagen
+    const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                setSelectedImage(reader.result as string);
+            };
+            reader.readAsDataURL(file);
+        }
+        // Reseteamos el input para permitir volver a cargar la misma imagen si se borra
+        e.target.value = '';
     };
 
     return (
-        <div className="flex flex-col">
-            {/* Image Preview Banner */}
+        <form
+            onSubmit={onSubmit}
+            className="p-4 bg-[#0d1117] border-t border-white/5 flex flex-col gap-3 relative z-10"
+        >
+            {/* Zona de previsualización de imagen */}
             {selectedImage && (
-                <div className="px-4 py-2 border-t border-white/5 bg-gray-950/40 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <img
-                            src={selectedImage}
-                            alt="Preview"
-                            className="w-10 h-10 rounded-lg object-cover border border-white/10"
-                        />
-                        <span className="text-xs text-gray-400">
-                            {language === 'es' ? 'Imagen cargada lista para enviar' : 'Image loaded, ready to send'}
-                        </span>
-                    </div>
+                <div className="relative inline-block w-24 h-24 ml-2 animate-fade-in">
+                    <img
+                        src={selectedImage}
+                        alt="Preview"
+                        className="w-full h-full object-cover rounded-lg border border-indigo-500/30 shadow-lg"
+                    />
                     <button
                         type="button"
-                        onClick={handleRemoveImage}
-                        className="text-xs text-red-400 hover:text-red-300 font-semibold px-2 py-1 rounded bg-red-500/10 hover:bg-red-500/20 transition"
+                        onClick={() => setSelectedImage(null)}
+                        className="absolute -top-2 -right-2 bg-rose-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs font-bold shadow-md hover:bg-rose-400 transition-colors"
                     >
-                        {language === 'es' ? 'Eliminar' : 'Remove'}
+                        ✕
                     </button>
                 </div>
             )}
 
-            {/* Form */}
-            <form onSubmit={onSubmit} className="p-4 border-t border-white/5 bg-gray-950/20 flex gap-3 items-center">
-                {/* Hidden File Input */}
-                <input
-                    type="file"
-                    ref={fileInputRef}
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="hidden"
-                />
+            <div className="flex gap-3 items-end">
+                {/* Contenedor principal del Input + Clip de adjuntos */}
+                <div className="flex-1 flex items-center bg-white/5 backdrop-blur-lg border border-white/10 rounded-2xl focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500 transition-all p-1">
 
-                {/* Image Upload Button */}
-                <button
-                    type="button"
-                    disabled={isRunning}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="p-3 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition disabled:opacity-50 flex items-center justify-center shrink-0"
-                    title={language === 'es' ? 'Subir imagen' : 'Upload image'}
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375 0 1 1-.75 0 .375 0 0 1 .75 0Z" />
-                    </svg>
-                </button>
+                    {/* Botón de Adjuntar Imagen */}
+                    <label className="cursor-pointer p-3 text-gray-400 hover:text-indigo-400 transition-colors flex-shrink-0">
+                        <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleImageUpload}
+                            disabled={isRunning}
+                        />
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                        </svg>
+                    </label>
 
-                {/* Text Input */}
-                <input
-                    type="text"
-                    value={prompt}
-                    onChange={e => setPrompt(e.target.value)}
-                    disabled={isRunning}
-                    className="flex-1 bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition disabled:opacity-50"
-                    placeholder={isRunning ? t.processingPlaceholder : t.inputPlaceholder}
-                />
+                    {/* Textarea Multilínea */}
+                    <textarea
+                        ref={textareaRef}
+                        value={prompt}
+                        onChange={(e) => setPrompt(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder={isRunning ? t.processingPlaceholder : (language === 'es' ? "Escribe tu requerimiento... (Shift + Enter para salto de línea)" : "Type your requirement... (Shift + Enter for new line)")}
+                        disabled={isRunning}
+                        rows={1}
+                        className="w-full resize-none bg-transparent text-gray-200 placeholder-gray-500 focus:outline-none p-2 min-h-[44px] max-h-[250px] overflow-y-auto disabled:opacity-50"
+                    />
+                </div>
 
-                {/* Send Button */}
-                <button
-                    type="submit"
-                    disabled={isRunning || (!prompt.trim() && !selectedImage)}
-                    className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 disabled:opacity-50 text-white font-semibold text-sm px-6 rounded-xl transition shadow-lg shadow-indigo-600/20 py-3 shrink-0"
-                >
-                    {t.sendBtn}
-                </button>
-
-                {/* Stop Button */}
-                {isRunning && (
+                {/* Botonera de Acción (Enviar / Detener) */}
+                {isRunning ? (
                     <button
                         type="button"
                         onClick={onStop}
-                        className="bg-red-600/85 hover:bg-red-600 text-white font-semibold text-sm px-6 rounded-xl transition shadow-lg shadow-red-600/20 py-3 shrink-0"
+                        className="flex-shrink-0 h-[52px] px-5 bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-2xl font-bold text-sm hover:bg-rose-500/30 transition-colors flex items-center justify-center"
                     >
-                        {language === 'es' ? 'Detener' : 'Stop'}
+                        <span className="mr-2">⏹</span> {t.stopCycleBtn || "Detener"}
+                    </button>
+                ) : (
+                    <button
+                        type="submit"
+                        disabled={(!prompt.trim() && !selectedImage) || isRunning}
+                        className="flex-shrink-0 h-[52px] px-6 bg-indigo-600 text-white rounded-2xl font-bold text-sm hover:bg-indigo-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-indigo-500/20 flex items-center justify-center"
+                    >
+                        {t.sendBtn || "Enviar"} <span className="ml-2">➔</span>
                     </button>
                 )}
-            </form>
-        </div>
+            </div>
+        </form>
     );
 }
