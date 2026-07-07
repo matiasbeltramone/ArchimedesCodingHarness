@@ -45,9 +45,15 @@ export const api = {
         return res.json();
     },
 
-    fetchSessions: async () => {
+    fetchUserSessions: async () => {
         const res = await fetch(`${BASE_URL}/sessions`, { headers: getHeaders() });
-        if (!res.ok) throw new Error('Failed to fetch sessions');
+        if (!res.ok) throw new Error('Failed to fetch user sessions');
+        return res.json();
+    },
+
+    fetchSessions: async () => {
+        const res = await fetch(`${BASE_URL}/admin/sessions`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch admin sessions');
         return res.json();
     },
 
@@ -160,6 +166,47 @@ export const api = {
             body: JSON.stringify({ active, sessionId })
         });
         if (!res.ok) throw new Error('Failed to set learning mode');
+        return res.json();
+    },
+
+    // ==========================================
+    // TELEMETRY & ADMIN
+    // ==========================================
+    fetchTelemetry: async () => {
+        const res = await fetch(`${BASE_URL}/telemetry`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch telemetry');
+        return res.json();
+    },
+
+    fetchUsers: async () => {
+        const res = await fetch(`${BASE_URL}/admin/users`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch users');
+        return res.json();
+    },
+
+    updateUserRole: async (userId: number, role: 'admin' | 'user') => {
+        const res = await fetch(`${BASE_URL}/admin/users/role`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ userId, role })
+        });
+        if (!res.ok) throw new Error('Failed to update user role');
+        return res.json();
+    },
+
+    fetchSystemSettings: async () => {
+        const res = await fetch(`${BASE_URL}/admin/settings`, { headers: getHeaders() });
+        if (!res.ok) throw new Error('Failed to fetch system settings');
+        return res.json();
+    },
+
+    updateSystemSettings: async (settings: { llm_model: string }) => {
+        const res = await fetch(`${BASE_URL}/admin/settings`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify(settings)
+        });
+        if (!res.ok) throw new Error('Failed to update system settings');
         return res.json();
     }
 };

@@ -35,13 +35,9 @@ export async function initDb() {
       UPDATE users SET role = 'admin' WHERE email LIKE '%admin%';
     `);
 
-    // NOTE: We drop the previous table because the primary key (workspace_path) is no longer valid.
-    // Now we need a primary key (id) and a composite unique key (user_id + workspace_path).
-    await pool.query(`DROP TABLE IF EXISTS dev_sessions CASCADE;`);
-
     // 2. Create sessions table (Multi-Tenant)
     await pool.query(`
-      CREATE TABLE dev_sessions (
+      CREATE TABLE IF NOT EXISTS dev_sessions (
         id SERIAL PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
         workspace_path TEXT NOT NULL,
@@ -56,9 +52,8 @@ export async function initDb() {
     `);
 
     // 3. Create agent runs table (now linked to the user and session)
-    await pool.query(`DROP TABLE IF EXISTS agent_runs CASCADE;`);
     await pool.query(`
-      CREATE TABLE agent_runs (
+      CREATE TABLE IF NOT EXISTS agent_runs (
         id SERIAL PRIMARY KEY,
         session_id INTEGER REFERENCES dev_sessions(id) ON DELETE CASCADE,
         user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -73,9 +68,8 @@ export async function initDb() {
     `);
 
     // 4. Create events table
-    await pool.query(`DROP TABLE IF EXISTS agent_events CASCADE;`);
     await pool.query(`
-      CREATE TABLE agent_events (
+      CREATE TABLE IF NOT EXISTS agent_events (
         id SERIAL PRIMARY KEY,
         run_id INTEGER REFERENCES agent_runs(id) ON DELETE CASCADE,
         event_type TEXT NOT NULL,
@@ -105,10 +99,49 @@ export async function initDb() {
       console.log(`[PostgreSQL] Reset/Ensured default admin user credentials: ${adminEmail} / ${adminPasswordRaw}`);
     }
 
+    // 6. Create system settings table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS system_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+    await pool.query(`
+      INSERT INTO system_settings (key, value)
+      VALUES ('llm_model', 'google/gemma-4-e2b')
+      ON CONFLICT (key) DO NOTHING;
+    `);
+
     dbInitialized = true;
     console.log('[PostgreSQL] Database initialized and multi-tenant tables verified.');
   } catch (err: any) {
     console.error('[PostgreSQL] Failed to initialize database: ', err.message);
+  }
+}
+
+export async function getSystemSetting(key: string, defaultValue: string): Promise<string> {
+  await initDb();
+  try {
+    const res = await pool.query('SELECT value FROM system_settings WHERE key = $1', [key]);
+    if (res.rows.length > 0) {
+      return res.rows[0].value;
+    }
+  } catch (err: any) {
+    console.error(`[PostgreSQL] Error getting system setting ${key}:`, err.message);
+  }
+  return defaultValue;
+}
+
+export async function setSystemSetting(key: string, value: string): Promise<void> {
+  await initDb();
+  try {
+    await pool.query(`
+      INSERT INTO system_settings (key, value)
+      VALUES ($1, $2)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+    `, [key, value]);
+  } catch (err: any) {
+    console.error(`[PostgreSQL] Error setting system setting ${key}:`, err.message);
   }
 }
 

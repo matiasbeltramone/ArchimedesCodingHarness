@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { initDb, getTelemetryData, pool } from './db.ts';
+import { initDb, getTelemetryData, pool, getSystemSetting, setSystemSetting } from './db.ts';
 import { SessionService } from './src/services/session.service.ts';
 import { PhaseHandlers, runLearningMode } from './src/orchestrator/phase.runner.ts';
 import { clearUpdatesQueue, emitStatus, pendingResolvers } from './events.ts';
@@ -269,6 +269,28 @@ app.post('/chat/stop', requireAuth, (req, res) => {
   activeAbortControllers.forEach(c => c.abort());
   activeAbortControllers.clear();
   res.json({ success: true });
+});
+
+app.get('/admin/settings', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const model = await getSystemSetting('llm_model', 'google/gemma-4-e2b');
+    res.json({ llm_model: model });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/admin/settings', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { llm_model } = req.body;
+    if (!llm_model) {
+      return res.status(400).json({ error: 'Missing llm_model parameter' });
+    }
+    await setSystemSetting('llm_model', llm_model);
+    res.json({ success: true, llm_model });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/workspace/setup', requireAuth, (req: AuthRequest, res) => {

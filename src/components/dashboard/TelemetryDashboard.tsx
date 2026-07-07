@@ -11,12 +11,16 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
     const [data, setData] = useState<{ runs: RunData[]; events: EventData[] }>({ runs: [], events: [] });
     const [loading, setLoading] = useState(true);
     const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
-    const [activeTab, setActiveTab] = useState<'telemetry' | 'users' | 'sessions'>('telemetry');
+    const [activeTab, setActiveTab] = useState<'telemetry' | 'users' | 'sessions' | 'settings'>('telemetry');
     const [users, setUsers] = useState<{ id: number; email: string; role: 'admin' | 'user'; created_at: string }[]>([]);
     const [usersLoading, setUsersLoading] = useState(false);
     const [userError, setUserError] = useState('');
     const [sessions, setSessions] = useState<{ id: number; user_id: number; email: string; workspace_path: string; current_phase: string; learning_mode: boolean; updated_at: string }[]>([]);
     const [sessionsLoading, setSessionsLoading] = useState(false);
+    const [selectedModel, setSelectedModel] = useState('google/gemma-4-e2b');
+    const [settingsLoading, setSettingsLoading] = useState(false);
+    const [settingsSaveSuccess, setSettingsSaveSuccess] = useState(false);
+    const [settingsError, setSettingsError] = useState('');
 
     const fetchTelemetry = async () => {
         setLoading(true);
@@ -65,10 +69,40 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
         }
     };
 
+    const fetchSettings = async () => {
+        setSettingsLoading(true);
+        setSettingsError('');
+        try {
+            const data = await api.fetchSystemSettings();
+            setSelectedModel(data.llm_model);
+        } catch (err: any) {
+            setSettingsError(err.message || 'Error fetching system settings');
+        } finally {
+            setSettingsLoading(false);
+        }
+    };
+
+    const handleSaveSettings = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setSettingsLoading(true);
+        setSettingsError('');
+        setSettingsSaveSuccess(false);
+        try {
+            await api.updateSystemSettings({ llm_model: selectedModel });
+            setSettingsSaveSuccess(true);
+            setTimeout(() => setSettingsSaveSuccess(false), 3000);
+        } catch (err: any) {
+            setSettingsError(err.message || 'Error updating system settings');
+        } finally {
+            setSettingsLoading(false);
+        }
+    };
+
     useEffect(() => {
         fetchTelemetry();
         fetchUsers();
         fetchSessions();
+        fetchSettings();
     }, []);
 
     // Calculate statistics
@@ -98,7 +132,7 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                 </div>
                 <div className="flex items-center gap-3">
                     <button
-                        onClick={activeTab === 'telemetry' ? fetchTelemetry : (activeTab === 'users' ? fetchUsers : fetchSessions)}
+                        onClick={activeTab === 'telemetry' ? fetchTelemetry : (activeTab === 'users' ? fetchUsers : (activeTab === 'sessions' ? fetchSessions : fetchSettings))}
                         className="px-4 py-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5"
                     >
                         <span>🔄</span> {language === 'es' ? 'Actualizar' : 'Refresh'}
@@ -143,6 +177,16 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                     }`}
                 >
                     <span>💻</span> {language === 'es' ? 'Instancias Activas' : 'Active Instances'}
+                </button>
+                <button
+                    onClick={() => setActiveTab('settings')}
+                    className={`pb-3 text-sm font-bold transition flex items-center gap-2 ${
+                        activeTab === 'settings'
+                            ? 'text-indigo-400 border-b-2 border-indigo-500'
+                            : 'text-gray-400 hover:text-gray-200'
+                    }`}
+                >
+                    <span>⚙️</span> {language === 'es' ? 'Configuración' : 'Configuration'}
                 </button>
             </div>
 
@@ -423,6 +467,77 @@ export default function TelemetryDashboard({ language, onClose }: Props) {
                                 </table>
                             </div>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {activeTab === 'settings' && (
+                <div className="flex-1 flex flex-col gap-6 overflow-hidden">
+                    <div className="bg-gray-900/40 border border-white/5 p-6 rounded-2xl backdrop-blur-md shadow-lg shadow-black/20 flex flex-col gap-6 max-w-2xl">
+                        <div>
+                            <h3 className="text-base font-bold text-gray-200">
+                                {language === 'es' ? 'Configuración del Modelo LLM' : 'LLM Model Configuration'}
+                            </h3>
+                            <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                                {language === 'es'
+                                    ? 'Selecciona o escribe el modelo que utilizarán los agentes de IA. Debe estar cargado en LM Studio.'
+                                    : 'Select or write the model to be used by the IA agents. It must be loaded in LM Studio.'}
+                            </p>
+                        </div>
+
+                        {settingsError && (
+                            <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-xl text-xs flex items-center gap-2 font-medium">
+                                <span>⚠️</span> {settingsError}
+                            </div>
+                        )}
+
+                        {settingsSaveSuccess && (
+                            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-xl text-xs flex items-center gap-2 font-medium">
+                                <span>✅</span> {language === 'es' ? 'Configuración guardada exitosamente.' : 'Configuration saved successfully.'}
+                            </div>
+                        )}
+
+                        <form onSubmit={handleSaveSettings} className="flex flex-col gap-4">
+                            <div className="flex flex-col gap-2">
+                                <label className="text-xs text-gray-400 font-bold uppercase tracking-wider">
+                                    {language === 'es' ? 'Modelo Seleccionado' : 'Selected Model'}
+                                </label>
+                                <input
+                                    type="text"
+                                    value={selectedModel}
+                                    onChange={(e) => setSelectedModel(e.target.value)}
+                                    className="px-4 py-3 bg-black/40 border border-white/10 rounded-xl text-xs text-gray-100 placeholder-gray-600 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition font-mono"
+                                    placeholder="e.g. google/gemma-4-e2b"
+                                    disabled={settingsLoading}
+                                    required
+                                />
+                                <p className="text-[10px] text-gray-500">
+                                    {language === 'es'
+                                        ? 'Sugerencias: google/gemma-4-e2b, google/gemma-2-9b-it, google/gemma-2-2b-it'
+                                        : 'Suggestions: google/gemma-4-e2b, google/gemma-2-9b-it, google/gemma-2-2b-it'}
+                                </p>
+                            </div>
+
+                            <div className="flex gap-3">
+                                <button
+                                    type="submit"
+                                    disabled={settingsLoading}
+                                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shadow-lg shadow-indigo-600/20"
+                                >
+                                    {settingsLoading ? (
+                                        <>
+                                            <span className="animate-spin">🔄</span>
+                                            {language === 'es' ? 'Guardando...' : 'Saving...'}
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span>💾</span>
+                                            {language === 'es' ? 'Guardar Cambios' : 'Save Changes'}
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

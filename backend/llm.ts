@@ -1,4 +1,5 @@
 import { Gemini, LLMRegistry } from '@google/adk';
+import { getSystemSetting } from './db.ts';
 
 // Configure environment variables before instantiating any LLM or Agent
 process.env.OPENAI_API_BASE = 'http://localhost:1234/v1';
@@ -159,8 +160,9 @@ export class LocalGeminiLlm extends Gemini {
       }
     }
 
+    const selectedModel = await getSystemSetting('llm_model', 'google/gemma-4-e2b');
     const payload: any = {
-      model: 'google/gemma-4-e2b',
+      model: selectedModel,
       messages: messages
     };
 

@@ -26,7 +26,7 @@ export default function Header({
             </h1>
             <div className="flex items-center gap-3">
 
-                {/* Botón de Cambio de Idioma */}
+                {/* Language Toggle Button */}
                 <button
                     onClick={() => setLanguage(language === 'es' ? 'en' : 'es')}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition duration-300 border bg-white/5 border-white/10 text-gray-300 hover:bg-white/10"
@@ -35,7 +35,7 @@ export default function Header({
                     <span>🌐</span> {language === 'es' ? 'EN' : 'ES'}
                 </button>
 
-                {/* Botón de Modo Aprendizaje */}
+                {/* Learning Mode Toggle Button */}
                 <button
                     onClick={() => setLearningMode(!learningMode)}
                     className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold transition duration-300 border ${learningMode

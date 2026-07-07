@@ -4,7 +4,7 @@ import { api } from './services/api';
 import { useAgentPolling } from './hooks/useAgentPolling';
 import type { Phase } from './types';
 
-// Componentes
+// Components
 import AuthScreen from './components/auth/AuthScreen';
 import Header from './components/layout/Header';
 import PhaseProgressBar from './components/layout/PhaseProgressBar';
@@ -19,7 +19,7 @@ import AgentRunSummaryCard from './components/chat/AgentRunSummaryCard';
 import CompactActivity from './components/chat/CompactActivity';
 
 export default function App() {
-  // Estado de Autenticación
+  // Authentication State
   const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -45,7 +45,7 @@ export default function App() {
     window.location.reload();
   };
 
-  // Estado Global de la App
+  // Global App State
   const [language, setLanguage] = useState<'es' | 'en'>('es');
   const t = translations[language];
 
@@ -60,7 +60,7 @@ export default function App() {
     return saved ? Number(saved) : null;
   });
 
-  // Hook personalizado para el polling de eventos del backend
+  // Custom hook for backend event polling
   const {
     logs, setLogs, addLog,
     isRunning, setIsRunning,
@@ -68,12 +68,12 @@ export default function App() {
     currentPhase, setCurrentPhase
   } = useAgentPolling();
 
-  // Si no hay token, redirigimos a la pantalla de Auth
+  // If there is no token, redirect to the Auth screen
   if (!token) {
     return <AuthScreen onLoginSuccess={setToken} />;
   }
 
-  // Carga inicial de estado del usuario
+  // Initial load of user state
   useEffect(() => {
     if (!token) return;
     api.fetchState(currentSessionId || undefined).then(data => {
@@ -99,7 +99,7 @@ export default function App() {
     }
   }, [isRunning]);
 
-  // --- HANDLERS PARA SINCRONIZAR UI CON BACKEND ---
+  // --- HANDLERS TO SYNC UI WITH BACKEND ---
   const handleLanguageChange = async (newLang: 'es' | 'en') => {
     setLanguage(newLang);
     if (currentSessionId) {
@@ -244,35 +244,35 @@ export default function App() {
               )}
 
               {logs.map((log, idx) => {
-                // 1. Intercepción de fase (Intervención Temprana)
+                // 1. Phase Interception (Early Intervention)
                 if (log.type === 'require_confirmation_phase') {
                   return <PhaseTransitionApproval key={idx} log={log} translations={t} language={language} />;
                 }
 
-                // 2. Aprobaciones de escritura, eliminación o comandos
+                // 2. File write, delete, or command approvals
                 if (log.type.includes('require_confirmation')) {
                   return <ActionApproval key={idx} log={log} translations={t} language={language} />;
                 }
 
-                // 3. Resumen final colapsable de la ejecución del agente
+                // 3. Final collapsible summary of the agent execution
                 if (log.type === 'agent_run_summary') {
                   return <AgentRunSummaryCard key={idx} summary={log.meta} language={language} />;
                 }
 
-                // 4. Actividad en vivo estilo terminal (Pensando, Explorando, Editando)
+                // 4. Live terminal-style activity (Thinking, Exploring, Editing)
                 if (log.type.startsWith('agent_activity_') || log.type === 'info') {
                   return <CompactActivity key={idx} log={log} />;
                 }
 
-                // 5. Mensajes estándar y Socráticos
+                // 5. Standard and Socratic messages
                 return <ChatMessage key={idx} log={log} translations={t} language={language} />;
               })}
 
-              {/* INDICADOR VISUAL DE "PENSANDO" */}
+              {/* VISUAL "THINKING" INDICATOR */}
               {isRunning && activeAgent && (
                 <div className="flex items-center gap-3 text-sm font-mono text-indigo-400 animate-pulse pl-4 py-3 border-l-2 border-indigo-500 ml-2 mt-4 bg-indigo-500/5 rounded-r-xl w-max pr-6">
                   <div className="w-4 h-4 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin"></div>
-                  <span className="font-bold">{activeAgent}</span> está procesando tareas...
+                  <span className="font-bold">{activeAgent}</span> is processing tasks...
                 </div>
               )}
             </div>
