@@ -36,8 +36,8 @@ export default function PhaseTransitionApproval({ log, translations, language }:
             <div className="self-center w-full max-w-3xl flex flex-col gap-3 animate-fade-in my-6">
                 {/* Status banner */}
                 <div className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl border ${status === 'approved'
-                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                        : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                    ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                    : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
                     } text-sm font-bold shadow-lg`}>
                     {status === 'approved' ? '✓ ✓ ' + (translations.phaseStarted || 'PHASE STARTED') : '✗ ' + (translations.phaseCancelled || 'Phase Cancelled')}
                 </div>

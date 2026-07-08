@@ -235,4 +235,4 @@ ${devSkillsContext}
 Here are the user-facing project and solution skills you must follow:
 ${userSkillsContext}`,
   tools: [leerArchivoTool, buscarInternetTool],
-});
+}); // Reload trigger
