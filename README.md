@@ -141,6 +141,8 @@ Agent capabilities are augmented at runtime by loading `SKILL.md` files from `sk
 | `gitflow-orchestrator` | Branch management, conventional commits, PR templates |
 | `multi-agent-coach` | Operational guide for running and validating this workspace |
 
+> **Note:** The `skills/dev/` directory is **not bundled** with this repository. `loadDevSkills()` reads it only if it exists, so the entries above are illustrative templates — create `skills/dev/<name>/SKILL.md` to enable them. Only the `skills/user/` skills below ship with the repo.
+
 ### User/Solution Skills (`skills/user/`)
 | Skill | Purpose |
 |-------|---------|
