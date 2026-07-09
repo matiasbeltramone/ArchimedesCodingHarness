@@ -26,6 +26,12 @@ const readCache = new Map<string, string>();
 const lastReadCount = new Map<string, number>();
 const fileReadCounts = new Map<string, number>();
 
+// Max reads of the same file (or identical line range) allowed within a single agent
+// run before aborting as a suspected loop. Smaller local models legitimately re-read
+// files while reasoning, so the previous hard-coded value of 2 aborted valid work
+// (e.g. the Analyst reading a small file more than twice). Override with MAX_FILE_READS.
+const MAX_FILE_READS = Number(process.env.MAX_FILE_READS) || 5;
+
 export function clearReadCache() {
   readCache.clear();
   lastReadCount.clear();
@@ -229,11 +235,11 @@ export const leerArchivoTool = new FunctionTool({
     const fileReadCount = (fileReadCounts.get(nombreArchivo) || 0) + 1;
     fileReadCounts.set(nombreArchivo, fileReadCount);
 
-    if (readCount > 2 || fileReadCount > 2) {
+    if (readCount > MAX_FILE_READS || fileReadCount > MAX_FILE_READS) {
       setShouldAbortExecution(true);
-      const msg = `Read loop detected for: ${nombreArchivo} (limit of 2 reads exceeded). Aborting execution.`;
+      const msg = `Read loop detected for: ${nombreArchivo} (limit of ${MAX_FILE_READS} reads exceeded). Aborting execution.`;
       emitStatus('System', msg, 'error');
-      return `Error: You have exceeded the read limit of 2 calls for ${nombreArchivo}. Execution has been aborted.`;
+      return `Error: You have exceeded the read limit of ${MAX_FILE_READS} calls for ${nombreArchivo}. Execution has been aborted.`;
     }
 
     if (readCache.has(cacheKey)) {
